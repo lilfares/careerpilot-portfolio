@@ -2,7 +2,7 @@
 from pathlib import Path
 import json,re,time,threading
 from urllib.parse import urlsplit,urljoin,unquote
-import pilot,research
+import pilot,research,channels
 
 directory=json.loads(Path(__file__).with_name('directory.json').read_text(encoding='utf8'))
 sizes={s['domain']:s for s in directory['sizes']}
@@ -26,14 +26,20 @@ def owned(address,host):
 
 RECRUIT=r'career|vacanc|join.?us|join.?our.?team|work.?with.?us|jobs?|recruit|hiring|employment|وظائ|توظيف|انضم|العمل معنا|فرص العمل'
 CONTACT=r'contact|about.?us|تواصل|اتصل|من نحن'
-TECH=r'software|technology|information systems|digital|web development|app development|ERP|IT solutions|cloud|application development|systems integration|programming|تقنية|برمج|التكنولوجيا|التحول الرقمي|نظم المعلومات|تطوير التطبيقات'
+TECH=r'software|technology|information systems|digital|web development|app development|ERP|IT solutions|\bIT (?:company|services|consulting|consultancy|firm|provider)\b|cloud|application development|systems integration|programming|تقنية|برمج|التكنولوجيا|التحول الرقمي|نظم المعلومات|تطوير التطبيقات'
 EXCLUDED=('linkedin.com','indeed.com','bayt.com','facebook.com','x.com','instagram.com','youtube.com','t.me','glassdoor.com','google.com','bing.com','pinterest.com','clutch.co','goodfirms.co','tiktok.com','naukrigulf.com','gulftalent.com','jobs.sa','github.com')
 def official(host):
     return not any(host==h or host.endswith('.'+h) for h in EXCLUDED)
 
+def subject(query):
+    term=re.sub(r'(?i)\b(?:in|at|near|and|or|the|of|for|companies|company|firms?|employers?|business(?:es)?|startups?|small|medium|sized|size|SMEs?|riyadh|jeddah|dammam|khobar|saudi arabia|saudi|ksa)\b|الرياض|جدة|الدمام|الخبر|السعودية|شركات|شركة|في|صغيرة|متوسطة|ناشئة|المملكة العربية',' ',query)
+    return ' '.join(re.findall(r'\w+',term))
+
+def uses_directory(query):
+    return not subject(query) or bool(re.search(TECH+r'|software|developer|programmer|\bIT\b|tech|تطبيقات|ERP|odoo|oracle|systems',query,re.I))
+
 def queries(query):
-    term=re.sub(r'(?i)\b(?:in|companies|company|firms?|riyadh|jeddah|dammam|saudi arabia|saudi|ksa)\b|الرياض|جدة|الدمام|السعودية|شركات|شركة',' ',query)
-    term=' '.join(term.split()) or 'software development'
+    term=subject(query) or 'software development'
     arabic=term if re.search('[أ-ي]',term) else 'البرمجيات وتقنية المعلومات'
     result=[]
     for index,city in enumerate(['Riyadh','Jeddah','Dammam','Saudi Arabia']):
@@ -45,26 +51,39 @@ def queries(query):
                 f'{term} {city} Saudi startup careers contact email',f'{term} {city} software company "careers@"',
                 f'شركة {arabic} الرياض "أرسل سيرتك" وظائف',f'{term} {city} Saudi company "join us" careers',
                 f'{term} "{city}" site:sa "recruitment@"',f'IT software solutions {city} recruitment "cv@"'])
-    return result
+    # Expand the company pool without weakening the CV-address evidence rules.
+    for city,loc in [('Riyadh','الرياض'),('Jeddah','جدة'),('Dammam','الدمام'),('Khobar','الخبر'),('Medina','المدينة'),('Saudi Arabia','السعودية')]:
+        result.extend([f'{city} software company "send your CV" careers',f'{city} IT solutions careers apply email "join us"',
+                       f'{loc} "أرسل سيرتك" شركة تقنية وظائف',f'{city} digital agency website development careers "send your resume"',
+                       f'{city} Saudi ERP solutions company "careers" recruitment email',f'{loc} تطوير التطبيقات "السيرة الذاتية" وظائف',
+                       f'{city} IT consulting firms careers site:sa "jobs@"',f'{city} software startup "apply by email" careers'])
+    # Start with CV instructions rather than broad company lists.
+    return list(dict.fromkeys([result[0],result[2],result[6],result[1],result[3],result[7],result[11],result[14]]+result))
 
 def source(url,reason,kind='lead',address='',city='',name='',size='',reference=''):
     return dict(title=name or domain(url),source=url,host=domain(url),reason=reason,kind=kind,
                 address=address,location=city,size=size,size_source=reference)
 
 def seeds(query,prior):
-    if not re.search(TECH+'|software|developer|programmer|\\bIT\\b|tech|تطبيقات',query,re.I):return [],[]
+    if not uses_directory(query):return [],[]
     candidates=[]
     for site in sites.values():
+        if company_seen(site['domain'],prior):continue
         candidates.append(dict(url=site['url'],title=site['company'],snippet=site['city']))
     for site in sizes.values():
+        if company_seen(site['domain'],prior):continue
         candidates.append(dict(url='https://'+site['domain']+'/',title=site['company'],snippet=site['city']))
     examples=[]
     for entry in directory['examples']:
-        if entry['to'] in prior:continue
-        examples.append(source(entry['source'],'Published application address · Check the source before using it. Snapshot: '+entry['checked'],
-              'snapshot',entry['to'],entry['city'],entry['company']))
+        if company_seen(entry['domain'],prior):continue
+        row=source(entry['source'],entry['context'],'snapshot',entry['to'],entry['city'],entry['company'])
+        row.update(proof=entry['proof'],checked=entry['checked'],sector=entry['sector'],fit=entry['fit'])
+        examples.append(row)
     focus=area(query)
-    candidates.sort(key=lambda a:(-int(area(a['snippet'])==focus),-score(area(a['snippet'])),domain(a['url']) not in sizes))
+    prime={domain(x['source']) for x in examples if x['fit']=='general'}
+    candidates.extend(dict(url=x['source'],title=x['title'],snippet=x['location']) for x in examples if x['fit']=='general')
+    candidates=list({x['url']:x for x in candidates}.values())
+    candidates.sort(key=lambda a:(domain(a['url']) not in prime,-int(area(a['snippet'])==focus),-score(area(a['snippet'])),domain(a['url']) not in sizes))
     return candidates,examples
 
 def read(url):
@@ -96,45 +115,50 @@ def child_links(url,page):
     return sorted(found,key=lambda s:(found[s],len(s)))[:3]
 
 EMAIL=r'(?<![\w.+-])[A-Za-z0-9._%+-]+@[a-zA-Z0-9.-]+\.[a-zA-Z]{2,63}\b'
-ASK=r'(?:send|submit|share|email|forward|attach|e-mail|drop|apply|mail|أرسل|ارسل|إرسال|ارسال|ابعث|أرسلوا|قدم|تقديم|راسلنا|إرفاق|ارفاق)'
-RESUME=r'(?:\bcv\b|résumé|resume|curriculum vitae|application|سيرتك|السيرة الذاتية|طلب التوظيف|سيرتكم)'
+def company_seen(host,prior):
+    return any(owned(a,host) for a in prior)
+
 def published(url,p,txt):
     host=domain(url)
-    roles=bool(re.search(RECRUIT,unquote(urlsplit(url).path)+' '+p.meta.get('og:title','')+' '+txt[:1200],re.I))
+    headline=unquote(urlsplit(url).path)+' '+p.meta.get('og:title','')
+    career=bool(re.search(RECRUIT,headline,re.I))
+    roles=career or bool(re.search(RECRUIT,txt[:1200],re.I))
     emails={}
-    for m in re.finditer(EMAIL,txt+' '+' '.join(p.contacts)):
-        a=m[0].lower()
+    def add(addr,left,link=False):
+        a=addr.lower()
         name=a.split('@')[0]
-        if len(a)>254 or name in ('name','example','you','user','yourname','test','email','noreply','no-reply') or not owned(a,host):continue
-        window=txt[max(0,m.start()-115):m.end()+65]
-        recruitment=bool(re.fullmatch(r'(?:hr|jobs?|careers?|recruit(?:ing|ment)?|hiring|talent|vacancies|employment|apply|humanresources|talentacquisition|cv|resumes?)(?:[._-][\w.-]+|\d+)?',name))
-        left=txt[max(0,m.start()-95):m.start()]
-        # Do not mistake the next email in a footer for the named CV destination.
-        explicit=bool(re.search(ASK+r'.{0,40}'+RESUME+r'[^@]{0,36}$',left,re.I)
-            or re.search(r'(?:سيرتك|سيرتكم|السيرة الذاتية)\s*(?:على|إلى|الى|عبر)\s*[:：]?\s*$',left,re.I)
-            or re.search(r'\b(?:apply|send your cv|send your resume)\s+(?:by email|to|at)\s*[:(]?\s*$',left,re.I))
-        if explicit and re.search(r'(?:sales|privacy|support|billing|abuse|complaints|security|legal|marketing|webmaster|admin)',name,re.I):continue
-        if recruitment and (roles or re.search(RECRUIT,window,re.I)) or explicit:
-            if not recruitment and not re.fullmatch(r'info|contact|hello|office|enquiries|general|mail|team',name):continue
-            if a not in emails or emails[a][0]==2:
-                emails[a]=(0 if recruitment else 1, research.clean(window,240))
-        elif name in ('info','contact','hello','office','enquiries','general','mail','team') and a not in emails:
-            emails[a]=(2,'')
+        if len(a)>254 or not owned(a,host):return
+        rank=channels.match(name,left,career,link)
+        if rank is None or (a in emails and rank>=emails[a][0]):return
+        cue=channels.explicit(left) or channels.LABEL.search(left)
+        proof=(cue.group().strip() if cue else 'Careers page · email link' if rank==0 else '')
+        emails[a]=(rank,(proof+' '+a).strip() if rank<2 else '')
+    for m in re.finditer(EMAIL,txt):
+        add(m[0],txt[max(0,m.start()-125):m.start()])
+    for href,label in p.links:
+        if not href.lower().startswith('mailto:'):continue
+        address=unquote(href[7:].split('?')[0])
+        if re.fullmatch(EMAIL,address):add(address,label.strip(),True)
     return emails,roles
 
 def inspect(item,req,prior):
     url=item['url']
     host=domain(url)
     if not official(host):return [],'filtered',None
+    if company_seen(host,prior):return [],'excluded',None
     detail=sizes.get(host,{})
     site=sites.get(host,{})
     size=detail.get('size','')
     ref=detail.get('source','')
     label=detail.get('company') or site.get('company') or host
-    city=detail.get('city') or site.get('city') or ''
-    if not city and not host.endswith('.sa') and not area(item.get('snippet','')+' '+item['title']):return [],'filtered',None
-    if not re.search(TECH,req.query+' '+item['title']+' '+item.get('snippet',''),re.I) and not detail:return [],'filtered',None
-    queue=[url];visited=set();addresses={};best='';mode='lead';readable=False;relevant=bool(detail)
+    city=''
+    known=detail.get('city') or site.get('city') or ''
+    issue=''
+    office=''
+    if not known and not host.endswith('.sa') and not area(item.get('snippet','')+' '+item['title']):return [],'filtered',None
+    if not uses_directory(req.query) and not detail and not re.search(TECH,item['title']+' '+item.get('snippet',''),re.I):return [],'filtered',None
+    known_contact=next((e for e in directory['examples'] if e['source']==url and e['fit']=='general'),None)
+    queue=[url];visited=set();addresses={};best='';mode='lead';readable=False;relevant=bool(detail or known_contact)
     while queue and len(visited)<4:
         u=queue.pop(0)
         if u in visited:continue
@@ -142,8 +166,13 @@ def inspect(item,req,prior):
         try:page,txt=read(u)
         except Exception:continue
         readable=True
-        city=city or area(txt+' '+page.meta.get('og:title',''))
-        if city=='Saudi Arabia':city=area(txt) or city
+        observed=area(txt)
+        career_page=bool(re.search(RECRUIT,unquote(urlsplit(u).path)+' '+page.meta.get('og:title',''),re.I))
+        location=channels.location(txt,observed,host,career_page,known and observed==known)
+        if location and (not city or city=='Saudi Arabia'):
+            city=location
+            office=u
+        issue=issue or channels.needs_review(txt,host)
         relevant=relevant or bool(re.search(TECH,txt+' '+page.meta.get('og:title',''),re.I))
         if label==host:
             brand=page.meta.get('og:site_name','')
@@ -159,19 +188,36 @@ def inspect(item,req,prior):
             if child not in queue and child not in visited:queue.append(child)
         if u==url and not queue and not careers and not any(v[0]<2 for v in addresses.values()):
             queue.extend(['https://'+urlsplit(url).hostname+'/careers','https://'+urlsplit(url).hostname+'/contact'])
-    if not readable:return [],'unreadable',source(url,'Could not verify the page. Open it manually.','lead','',city,label,size,ref)
-    if not city and host.endswith('.sa'):city='Saudi Arabia'
-    if not city or not relevant:return [],'filtered',None
+    if not readable:return [],'unreadable',source(url,'The site did not return a readable public page. No address verified.','lead','',city,label,size,ref)
+    if not relevant:return [],'filtered',None
+    if issue and not city:return [],'filtered',None
+    if not city:
+        if not any(v[0]<2 for v in addresses.values()):return [],'filtered',None
+        return [],'unconfirmed',source(url,'No Saudi office confirmed. Not counted.','location','','',label,size,ref)
     if re.search(r'\b(?:[5-9]\d\d|[1-9]\d{3,})\+?\s+employees\b',txt,re.I):return [],'filtered',None
     new=[(a,v) for a,v in addresses.items() if a not in prior and v[0]<2]
     if new:
-        import writing,ranking
         addr,(rank,proof,link,txt)=sorted(new,key=lambda e:e[1][0])[0]
+        entry=next((e for e in directory['examples'] if e['domain']==host and e['to']==addr),None)
+        if entry and entry['fit']=='general' and entry.get('requirements') and not re.search(entry['requirements'],txt,re.I):
+            return [],'unconfirmed',source(link,'Application instructions changed. Check this page before applying.','review',addr,city,label,size,ref)
+        if issue or (entry and entry['fit']!='general'):
+            reason=entry['context'] if entry and entry['fit']!='general' else issue
+            return [],'unconfirmed',source(link,reason,'review',addr,city,label,size,ref)
         evidence=research.clean(txt,1400)
-        matched=ranking.prioritize('General inquiry',writing.matches(req.profile,evidence))
+        matched=[]
         row=dict(key=host,company=label,role='General inquiry',location=city,source=link,posted='',to=addr,
                  proof=proof,days=req.days,evidence=evidence,matched=matched,missing=[],rank=score(city)+(45 if size else 0)+len(matched),
-                 size=size,size_source=ref,checked=int(time.time()),prior_company=any(owned(a,host) for a in prior))
+                 size=size,size_source=ref,checked=int(time.time()),prior_company=False,office=office,scope='Office location · not a job location')
+        if entry:
+            row.update(context=entry['context'],sector=entry['sector'],fit=entry['fit'],manual=entry.get('manual',False))
+            if entry['fit']!='general':row['rank']-=200
+        else:
+            row['context']='CV submissions invited. Ask about junior roles.' if rank==1 else 'Recruitment inbox. Ask about junior openings before assuming a vacancy.'
+            row['sector']=''
+            if re.search(r'portfolio|معرض الأعمال',proof,re.I):row['context']='Include a portfolio with your CV. Confirm the office and role.'
+            row['fit']='general'
+        row['channel']='CV instructions' if rank==1 or channels.explicit(proof.rsplit(addr,1)[0]) else 'Careers inbox'
         return [row],'matched',None
     already=any(a in prior for a,v in addresses.items() if v[0]<2)
     if already:return [],'excluded',None
@@ -180,9 +226,10 @@ def inspect(item,req,prior):
     if route:
         a,v=route
         return [],'unconfirmed',source(v[2],'General inbox only. Ask for the HR contact before sharing your CV.','routing',a,city,label,size,ref)
-    if best:return [],'unconfirmed',source(best,'Check the careers page for a portal or vacancy.','career','',city,label,size,ref)
+    if best:return [],'unconfirmed',source(best,'Careers page found. It did not publish an application address.','career','',city,label,size,ref)
     return [],'unconfirmed',source(url,'No public recruitment address found.','lead','',city,label,size,ref)
 
 def lead_score(item):
+    if item.get('kind')=='snapshot':return 1000+score(item.get('location',''))+(0 if item.get('fit')=='general' else -200)
     return (score(item.get('location',''))+int(bool(item.get('size')))*45+
              {'snapshot':25,'form':20,'career':15,'routing':10}.get(item.get('kind'),0))

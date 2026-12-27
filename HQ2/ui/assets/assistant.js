@@ -6,6 +6,7 @@ const titles={interview:'Interview',assessment:'Assessment',request:'Recruiter r
 function renderInbox(data){
  const rows=data.rows;
  notices=rows;
+ show('inboxHelp',rows.some(x=>!x.summary));
  $('desktop').checked=data.enabled;
  $('attention').textContent=rows.filter(x=>x.priority<2&&!x.dismissed&&x.latest).length||'';
  $('inboxStatus').textContent=[data.error||data.notice||'',data.busy?'Checking Gmail…':data.last?'Last checked '+fmtTime(data.last)+' (Saudi time)':'Waiting for the first check',
@@ -20,19 +21,29 @@ function renderInbox(data){
    const card=el('article','','notice'+(r.priority===0?' urgent':''));
    const top=el('div','','bar');
    const due=r.due?'Estimated '+(r.expired?'expired ':'deadline: ')+fmtTime(r.due)+' (Saudi time)':r.day?'Date mentioned: '+r.day+' · Verify the time in Gmail':'';
-   top.append(el('span',titles[r.kind],'kind'),el('span',due,'due'));
-   card.append(top,el('h3',r.subject||'No subject'),el('p',r.sender+' · '+fmtTime(r.ts)));
-   card.append(el('p',r.expired?'Check whether you completed this. If not, ask for a new link.':r.action));
-   if(r.failed)card.append(el('p','Possible failed address: '+r.failed));
+   top.append(el('span',r.summary||titles[r.kind],'kind'),el('span',due,'due'));
+   card.append(top,el('h3',[r.who,r.role].filter(Boolean).join(' · ')||r.subject||'No subject'),el('p',r.sender+' · '+fmtTime(r.ts)));
+   if(r.excerpt){const note=el('p',r.excerpt,'excerpt');note.dir='auto';card.append(note)}
+   if(r.answered)card.append(el('p','A later message from you was found in this thread. Check for a reply.'));
+   else if(r.kind!=='bounce')card.append(el('p',r.expired?'The deadline may have passed. If you missed it, ask for a new link.':r.action));
    const links=el('div','','actions');
-   const original=el('a','Open in Gmail ↗');
+   const original=el('a','Open original in Gmail ↗');
    original.href='https://mail.google.com/mail/u/?authuser='+encodeURIComponent(account.email)+'#all/'+encodeURIComponent(r.id);
    original.target='_blank';original.rel='noopener noreferrer';
-   if(r.failed&&/^[a-z0-9.-]+\.[a-z]{2,}$/i.test(r.failed.split('@')[1])){
-     const host=r.failed.split('@')[1];
-     const replacement=el('a','Look for another HR channel ↗');
-     replacement.href='https://www.google.com/search?q='+encodeURIComponent('site:'+host+' careers recruitment jobs "CV"');
-     replacement.target='_blank';replacement.rel='noopener noreferrer';links.append(replacement);
+   if(r.failed){
+      const alt=r.alternative||{};
+      if(!r.excerpt)card.append(el('p','Failed address: '+r.failed));
+      const result=el('div','','replacement');
+      result.append(el('strong',alt.address||'Alternative channel'),el('p',alt.message||'Checking public pages…'));
+      if(alt.proof)result.append(el('p','Source: “'+alt.proof+'”','proof'));
+      if(alt.source){
+        const a=el('a',alt.type==='form'?'Open application page ↗':'Employer source ↗');
+        a.href=alt.source;a.target='_blank';a.rel='noopener noreferrer';result.append(a);
+      }
+      card.append(result);
+      if(!r.dismissed&&alt.type!=='running')links.append(button('Check alternatives now',action(async()=>{
+         await forMail('followups/alternative',{mid:r.id});result.replaceChildren(el('p','Searching the employer website…'));inboxPoll();
+      })));
    }
    links.append(original,button(r.dismissed?'Restore':'Mark handled',action(async()=>{
      const res=await forMail('followups/mark',{mid:r.id,dismissed:!r.dismissed,history:$('showHistory').checked});
@@ -54,7 +65,7 @@ async function inboxPoll(){
  let interval=30000;
  try{
   const res=await forMail('followups/list',{history:$('showHistory').checked});
-  if(account.account===id){renderInbox(res);if(res.busy)interval=3500}
+  if(account.account===id){renderInbox(res);if(res.busy||res.rows.some(r=>r.alternative?.type==='running'))interval=3500}
  }catch(e){$('inboxStatus').textContent=e.message}
  finally{checking=false;inboxTimer=setTimeout(inboxPoll,interval)}
 }

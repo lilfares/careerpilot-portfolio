@@ -68,6 +68,8 @@ def disconnect():return gmail.disconnect()
 def start(req:discovery.Search):return discovery.start(req)
 @app.get('/api/state')
 def state(mode:str):return discovery.state(mode)
+@app.post('/api/recheck')
+def recheck(req:discovery.Recheck):return discovery.recheck(req)
 @app.post('/api/stop')
 def stop():return discovery.stop()
 

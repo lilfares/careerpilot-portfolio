@@ -9,7 +9,7 @@
 <p id="alert" role="alert" hidden></p>
 <section id="inboxPane" hidden>
 <div class="bar"><h1>Follow-ups</h1><button id="refreshInbox" class="primary">Check now</button></div>
-<p id="inboxStatus" role="status"></p>
+<p id="inboxStatus" role="status"></p><p id="inboxHelp" hidden>Use Recheck 30 days to add context to older alerts.</p>
 <div class="actions inboxOptions">
 <label class="check"><input type="checkbox" id="desktop">Windows alerts</label>
 <label class="check"><input type="checkbox" id="showHistory">Include updates and handled mail</label>
@@ -27,7 +27,7 @@
 </form>
 <div class="bar resultHead"><strong id="count"></strong><button class="link" id="selectAll" hidden>Select available emails</button></div>
 <p id="progress" role="status"></p>
-<div id="rows"></div>
+<div id="rows"></div><section id="published" hidden><div class="bar resultHead"><strong id="publishedCount"></strong></div><p>Published contacts are not counted as live matches. Check the employer’s instructions and Gmail before adding one.</p><div id="publishedRows"></div></section>
 <details id="leads" hidden><summary id="leadCount"></summary><p id="leadInfo"></p><div id="leadList"></div></details>
 </section>
 <section id="sendPane" hidden>
@@ -40,8 +40,8 @@
 <div id="queue"></div>
 <button id="draft" class="primary">Prepare drafts</button>
 </div>
-<div id="review" hidden><p id="reviewNote"></p><div id="drafts"></div>
-<div class="bar"><button id="back" class="line">Change selection</button><button class="primary" id="preview">Review batch</button></div></div>
+<div id="review" hidden><div class="reviewTools"><p id="reviewNote" role="status" aria-live="polite"></p>
+<div class="bar"><button id="back" class="line">Change selection</button><button class="primary" id="preview">Check Sent &amp; continue to send</button></div></div><div id="drafts"></div></div>
 </section>
 </main>
 <dialog id="weeklyBox"><h2>Weekly job search</h2>
@@ -58,15 +58,15 @@
 <button id="reconnect" class="primary" hidden>Reconnect Gmail</button>
 <div id="connectPanel"><p>One-time setup: enable the Gmail API and create a Desktop app OAuth client in <a href="https://console.cloud.google.com/apis/credentials" rel="noopener noreferrer" target="_blank">Google Cloud ↗</a>. If the project is in Testing, add your Gmail as a test user. Choose the downloaded JSON here, not a password.</p><label>Google Desktop OAuth client JSON<input type="file" id="oauth" accept=".json"></label>
 <button id="connect" class="primary">Sign in with Google</button></div>
-<div id="connected" hidden><p id="stats"></p><p>Sent scans save addresses only. Follow-ups check incoming mail separately and keep encrypted alert details, not message bodies.</p>
+<div id="connected" hidden><p id="stats"></p><p>Sent scans save addresses only. Follow-ups keep encrypted alert details and short excerpts locally, not full message bodies.</p>
 <div class="actions"><button id="sync" class="primary">Scan all Sent</button><button id="full" class="line" hidden>Rescan all</button><button id="pause" class="line" hidden>Pause</button></div>
 <div class="actions"><button class="link" id="switchGmail">Switch account</button><button class="link" id="disconnect">Disconnect</button></div></div>
 <div class="end"><button class="line close">Close</button></div></dialog>
-<dialog id="confirmBox"><h2>Approve applications</h2><p id="summary"></p><div id="finalList"></div><div class="bar"><button class="line close">Edit drafts</button><button class="primary" id="approve"></button></div></dialog>
+<dialog id="confirmBox"><h2>Confirm sending</h2><p id="summary"></p><div class="bar"><button class="line close">Edit drafts</button><button class="primary" id="approve"></button></div><div id="finalList"></div></dialog>
 <dialog id="historyBox"><h2>Application history</h2><p>Gmail acceptance does not prove delivery. For incoming mail, use Follow-ups.</p><div id="log"></div><div class="bar"><button class="line close">Close</button><button id="responses" class="primary">Check responses</button></div></dialog>
 <dialog id="settingsBox"><h2>Settings</h2>
-<label>Search engine<select id="engine"><option value="web">Web search · DDGS / DuckDuckGo</option><option value="local">Local SearXNG · port 8081</option></select></label>
-<p id="localHelp" hidden>Start SearXNG on 127.0.0.1:8081 with JSON enabled. You can use the optional Start-SearXNG.cmd in the HQ2 folder if Docker Desktop is running.</p>
+<label>Search engine<select id="engine"><option value="web">Web search · DDGS / DuckDuckGo</option><option value="local">Local SearXNG · port 8081</option><option value="google">Google via SearXNG · fallback to web</option></select></label>
+<p id="localHelp" hidden>Start SearXNG on 127.0.0.1:8081 with JSON enabled. Run Start-SearXNG.cmd in HQ2 with Docker Desktop running. Google access depends on the local engine. If unavailable, CareerPilot falls back to web search.</p>
 <hr><h3>External AI</h3><p>Optional. Choose this in Send applications to send only the role and matching skill names to your provider. API charges may apply. Your key is encrypted on this Windows account.</p>
 <form id="settingsForm">
 <label>Provider<select id="provider"><option value="openai">OpenAI</option><option value="gemini">Gemini</option><option value="groq">Groq</option><option value="openrouter">OpenRouter</option><option value="custom">Custom · OpenAI compatible</option></select></label>

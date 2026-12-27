@@ -177,3 +177,38 @@ def learn(current,role,original,final):
             c.execute("""INSERT INTO preferences(account,role,skill,votes) VALUES(?,?,?,?)
                       ON CONFLICT(account,role,skill) DO UPDATE SET votes=max(-4,min(4,votes+excluded.votes))""",
                       (owner(current),role.casefold(),k,1 if k in final else -1))
+
+def recent_index(current):
+    """Bring the local index up to date without running a Gmail search for every candidate.
+    A failed page never advances a watermark. A full Sent scan stays separate.
+    """
+    key=owner(current)
+    now=int(time.time())
+    with db() as c:
+        c.execute('CREATE TABLE IF NOT EXISTS discovery_sync(account TEXT PRIMARY KEY, stamp INTEGER NOT NULL)')
+        cached=c.execute('SELECT stamp FROM discovery_sync WHERE account=?',(key,)).fetchone()
+        cp=c.execute('SELECT checkpoint FROM sent_scan WHERE account=?',(key,)).fetchone()
+    since=max(cached[0] if cached else 0,cp[0] if cp else 0)
+    if not since or since>now:raise HTTPException(409,'Run Scan all Sent once to establish a history checkpoint.')
+    if now-since<120:return since
+    if not sync_lock.acquire(False):raise HTTPException(409,'Another Sent scan is running.')
+    try:
+        cursor='';pages=0
+        while True:
+            params={'labelIds':['SENT'],'q':'after:'+str(max(0,since-86400)),'maxResults':100,
+                    'fields':'messages(id),nextPageToken'}
+            if cursor:params['pageToken']=cursor
+            reply=gmail.call(current['access'],'messages',params=params)
+            mids=[m['id'] for m in reply.get('messages',[])]
+            with ThreadPoolExecutor(max_workers=4) as pool:
+                addresses=set().union(*pool.map(lambda mid:headers(current['access'],mid),mids))
+            if gmail.status()['account']!=current['session_id']:raise HTTPException(409,'Gmail account changed.')
+            record(current,addresses,'gmail-sent')
+            nxt=reply.get('nextPageToken','')
+            if not nxt:break
+            pages+=1
+            if nxt==cursor or pages>=5:raise HTTPException(409,'Use Scan new Sent to finish updating your contacts.')
+            cursor=nxt
+        with db() as c:c.execute('INSERT OR REPLACE INTO discovery_sync VALUES(?,?)',(key,now))
+        return now
+    finally:sync_lock.release()

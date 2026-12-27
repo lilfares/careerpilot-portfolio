@@ -136,9 +136,15 @@ def call(access, path, method='GET', params=None, payload=None):
             raise error('Message no longer available. Refresh CareerPilot.',404)
         if resp.status_code==400:
             raise error('Gmail rejected the request. Check your search, address or message.',400)
+        if method=='GET' and resp.status_code>=500:
+            raise error('Gmail is temporarily unavailable (HTTP '+str(resp.status_code)+'). Retry the read later.',502)
         resp.raise_for_status()
-        return resp.json()
+        result=resp.json()
+        if not isinstance(result,dict):raise ValueError()
+        return result
     except (httpx.HTTPError,ValueError):
+        if method=='GET':
+            raise error('Gmail read failed. Check the connection or retry the Sent check. Nothing was sent.',502)
         raise error('Gmail did not confirm the request. Check Gmail before retrying a change.',502)
 
 

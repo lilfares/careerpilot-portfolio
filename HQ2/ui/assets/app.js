@@ -7,7 +7,7 @@ const open=id=>$(id).showModal();
 let mode='jobs',account={},view='find',state={},queue=new Map(),cv=null,review=null,timer,locked=false;
 const providers={openai:'https://api.openai.com/v1/chat/completions',gemini:'https://generativelanguage.googleapis.com/v1beta/openai/chat/completions',groq:'https://api.groq.com/openai/v1/chat/completions',openrouter:'https://openrouter.ai/api/v1/chat/completions'};
 $('engine').value=localStorage.getItem('careerSearch')||'web';
-$('engine').onchange=()=>{localStorage.setItem('careerSearch',$('engine').value);show('localHelp',$('engine').value==='local')};
+$('engine').onchange=()=>{localStorage.setItem('careerSearch',$('engine').value);show('localHelp',$('engine').value!=='web')};
 $('provider').onchange=()=>{$('endpoint').value=providers[$('provider').value]||'';$('key').value='';$('model').value='';$('providerStatus').textContent='Save to use this provider.'};
 function displayProvider(cfg){
  $('provider').value=Object.keys(providers).find(k=>providers[k]===cfg.endpoint)||(cfg.endpoint?'custom':'openai');
@@ -16,7 +16,7 @@ function displayProvider(cfg){
  $('providerStatus').textContent=cfg.configured?'Saved: '+cfg.model:'No external provider connected.';
  $('testProvider').disabled=!cfg.configured;show('removeProvider',cfg.configured)
 }
-$('settings').onclick=action(async()=>{open('settingsBox');show('localHelp',$('engine').value==='local');displayProvider(await api('settings'))});
+$('settings').onclick=action(async()=>{open('settingsBox');show('localHelp',$('engine').value!=='web');displayProvider(await api('settings'))});
 $('settingsBox').onclose=()=>{$('key').value=''};
 $('settingsForm').onsubmit=action(async()=>{
  const data={endpoint:$('endpoint').value,model:$('model').value,key:$('key').value};
@@ -50,7 +50,7 @@ function reset(){
  show('review',false);show('composer',true);review=null;
  $('n').textContent=queue.size||'';
  $('queue').replaceChildren(...[...queue.values()].map(row=>{
-  const d=el('div');d.append(el('strong',row.company),el('p',row.to+' · '+row.role),button('Remove',()=>{queue.delete(row.to);reset();render()}));return d;
+  const d=el('div');d.append(el('strong',row.company),el('p',row.to+' · '+row.role+(row.pending?' · Gmail check pending':'')),button('Remove',()=>{queue.delete(row.to);reset();render()}));return d;
  }));
  $('batchNote').textContent=queue.size?queue.size+' selected · Up to 50 separate emails per batch.':'Select recruitment addresses in Find opportunities to prepare a batch.';
  $('draft').disabled=!queue.size;
@@ -62,12 +62,13 @@ function tab(name){
 $('find').onclick=()=>tab('find');$('send').onclick=()=>tab('send');
 function choose(row,selected){
  if(selected&&queue.size>=50){alertMsg('This batch is full. Review the 50 selected addresses first.');return}
+ if(selected&&(row.manual||row.fit&&row.fit!=='general')&&!confirm(row.context+' Add for review?'))return;
  if(selected)queue.set(row.to,row);else queue.delete(row.to);
  reset();render();
 }
 function directLinks(){
  const term=$('query').value.trim()||defaults[mode];
- const q=encodeURIComponent(term+' Saudi Arabia '+(mode==='companies'?'careers recruitment email':'junior jobs'));
+ const q=encodeURIComponent((mode==='jobs'?'('+term+')':term)+' Saudi Arabia '+(mode==='companies'?'careers recruitment email':'junior jobs'));
  $('linkedin').textContent=mode==='jobs'?'LinkedIn ↗':'LinkedIn via Google ↗';
  $('linkedin').href=mode==='jobs'?'https://www.linkedin.com/jobs/search/?keywords='+encodeURIComponent(term)+'&location=Saudi%20Arabia&f_TPR=r'+(Number($('days').value||7)*86400):'https://www.google.com/search?q='+q+'+site%3Alinkedin.com%2Fcompany';
  $('google').href='https://www.google.com/search?q='+q+(mode==='jobs'?'&tbs=qdr:d'+($('days').value||7):'');
@@ -81,22 +82,48 @@ function directLinks(){
 $('query').oninput=$('days').onchange=directLinks;
 function render(){
  const rows=state.rows||[];
- $('count').textContent=state.query?rows.length+(mode==='jobs'?' jobs':' employer emails')+(state.goal?' / '+state.goal+' requested':''):'';
- const leads=state.leads||[];
- const stats=[state.checked+' readable pages',state.excluded?state.excluded+' previously contacted':'',state.providers?.join(' / '),state.unreadable?state.unreadable+' unreadable':'',state.unconfirmed?state.unconfirmed+' missing evidence':'',state.filtered?state.filtered+' excluded':'',state.checked_sent?'Gmail checked':''].filter(Boolean);
- $('progress').textContent=state.query?(state.running?'Searching…':state.note)+' '+stats.join(' · '):'';
- show('leads',!!leads.length);$('leadCount').textContent=leads.length+' leads to check manually';
- $('leadInfo').textContent=mode==='companies'?'These leads are not in the CV batch. Check the source or use the employer’s form.':'Posting details could not be verified. Check these sources directly.';
+ const savedCount=mode==='companies'?(state.leads||[]).filter(x=>x.kind==='snapshot'&&x.fit==='general').length:0;
+ $('count').textContent=state.query?rows.length+(mode==='jobs'?' jobs':' live matches')+(state.goal?' / '+state.goal+' requested':'')+(savedCount?' · '+savedCount+' published contacts to check':''):'';
+ const stored=state.leads||[];
+ const published=stored.filter(r=>r.kind==='snapshot'&&r.fit==='general');
+ const leads=stored.filter(r=>r.kind!=='snapshot'||r.fit!=='general');
+ show('published',!!published.length);
+ $('publishedCount').textContent=published.length+' published contacts · Not rechecked live';
+ const recent=JSON.stringify([published,Array.from(queue.keys())]);
+ if($('publishedRows').dataset.contents!==recent){
+   $('publishedRows').dataset.contents=recent;
+   $('publishedRows').replaceChildren(...published.map(r=>{
+    const section=el('article','','notice');
+    const a=el('a','Employer page ↗');a.href=r.source;a.target='_blank';a.rel='noopener noreferrer';
+    section.append(el('h3',r.title),el('p',[r.location,r.sector,'Source checked '+(r.checked||'previously')].filter(Boolean).join(' · ')),
+      el('strong',r.address),el('p',r.reason));
+    if(r.proof) section.append(el('p','Source: “'+r.proof+'”','proof'));
+    const actions=el('div','','actions');actions.append(a);
+    const status=el('p');status.setAttribute('role','status');
+    if(r.fit!=='general'){section.append(actions);return section}
+    const b=button(queue.has(r.address)?'In batch':'Check and add',action(async()=>{
+      if(!requireAccount())return;
+      status.textContent='Checking the employer page and Gmail…';
+      try{const confirmed=await api('recheck',{host:r.host,account:account.account,profile});
+          choose(confirmed,true);status.textContent=queue.has(confirmed.to)?confirmed.pending||'Added.':'Not added.';
+      }catch(e){status.textContent=e.message}
+    }));b.disabled=queue.has(r.address);status.textContent=queue.get(r.address)?.pending||'';actions.append(b);section.append(actions,status);return section;
+   }))
+ }
+ const stats=[mode==='companies'&&!account.done?'Sent history not checked · Connect Gmail to exclude previous contacts':'',state.fallback?'Using software and IT companies for your broad search':'',state.checked?state.checked+' pages checked':'',state.excluded?state.excluded+' previous contacts skipped':'',state.providers?.join(' / '),state.unreadable?state.unreadable+' unreadable':'',state.filtered?state.filtered+' filtered':'',state.checked_sent&&state.sync_stamp?'Sent index as of '+new Date(state.sync_stamp*1000).toLocaleString('en-GB',{timeZone:'Asia/Riyadh'}):state.local_count?'Local history: '+state.local_count+' addresses':'',state.sync_note,state.sources?.join(' ')].filter(Boolean);
+ $('progress').textContent=state.query?(state.running?(mode==='companies'&&state.queries===0?'Checking employer sites…':'Searching…'):state.note)+' '+stats.join(' · '):'';
+ show('leads',!!leads.length);$('leadCount').textContent=leads.length+(mode==='jobs'?' individual listings to verify':' other routes · Not in batch');
+ $('leadInfo').textContent=mode==='companies'?'These are not counted. Use a company form, or check the location and role before contacting the employer.':'Posting details could not be verified. Check these sources directly.';
  const leadHash=JSON.stringify(leads);
  if($('leadList').dataset.hash!==leadHash){
   $('leadList').dataset.hash=leadHash;
   $('leadList').dataset.query=state.query;
   $('leadList').replaceChildren(...leads.map(r=>{const d=el('article'),a=el('a',r.title+' ↗');a.href=r.source;a.target='_blank';a.rel='noopener noreferrer';d.append(a,el('p',[r.location,r.size?r.size+' employees':'',r.address,r.reason].filter(Boolean).join(' · ')));if(r.size_source){const link=el('a','Size source ↗');link.href=r.size_source;link.target='_blank';link.rel='noopener noreferrer';d.append(link)}return d}))
  }
- if(!state.running&&!rows.length&&leads.length&&!$('leads').dataset.seen){$('leads').open=true;$('leads').dataset.seen='1'}
+ if(mode==='companies'&&!state.running&&!rows.length&&!published.length&&leads.length&&!$('leads').dataset.seen){$('leads').open=true;$('leads').dataset.seen='1'}
  if(state.running)delete $('leads').dataset.seen;
  if(state.running&&!leads.length)$('leads').open=false;
- $('start').disabled=!!state.busy;show('stop',state.running);show('selectAll',rows.some(r=>r.to&&!queue.has(r.to)));
+ $('start').disabled=!!state.busy;show('stop',state.running);show('selectAll',rows.some(r=>r.to&&!r.manual&&!queue.has(r.to)&&(!r.fit||r.fit==='general')));
  const list=$('rows');const old=new Map([...list.children].map(d=>[d.dataset.key,d]));
  const next=rows.map(row=>{
   const d=old.get(row.key)||el('article','','row');d.dataset.key=row.key;
@@ -110,18 +137,21 @@ function render(){
   const info=el('div');info.append(el('h3',mode==='jobs'?row.role:row.company),
     el('p',[mode==='jobs'?row.company:'',row.location,row.posted].filter(Boolean).join(' · ')));
   if(row.to)info.append(el('strong',row.to));
+  if(row.sector)info.append(el('p',row.sector));
+  if(row.context)info.append(el('p',row.context));
+  if(row.fit&&row.fit!=='general')info.append(el('p','Check role or location before applying.','proof'));
   if(row.size){const s=el('a',row.size+' employees · Source ↗');s.href=row.size_source;s.target='_blank';s.rel='noopener noreferrer';const line=el('p');line.append(s);info.append(line)}
   if(row.prior_company)info.append(el('p','New address at a previously contacted domain.'));
   if(row.proof)info.append(el('p',row.proof,'proof'));
   if(mode==='jobs'&&!row.to)info.append(el('p','Use the listing to apply. No new recruitment address found.'));
-  if(row.matched.length)info.append(el('p','Matches: '+row.matched.join(', ')));
-  if(row.missing.length&&mode==='jobs')info.append(el('p','Not in profile: '+row.missing.join(', ')));
+  if(row.matched?.length)info.append(el('p','Matches: '+row.matched.join(', ')));
+  if(row.missing?.length&&mode==='jobs')info.append(el('p','Not in profile: '+row.missing.join(', ')));
   const detail=el('details');detail.append(el('summary','Source excerpt'),el('p',row.evidence));info.append(detail);d.append(info);
   const a=el('a',mode==='jobs'?'View listing ↗':'Source ↗');a.href=row.source;a.target='_blank';a.rel='noopener noreferrer';d.append(a);return d;
  });
  if(next.length!==list.children.length||next.some((d,i)=>d!==list.children[i]))list.replaceChildren(...next);
 }
-$('selectAll').onclick=()=>{for(const r of state.rows)if(r.to&&!queue.has(r.to)&&queue.size<50)queue.set(r.to,r);reset();render()};
+$('selectAll').onclick=()=>{for(const r of state.rows)if(r.to&&!r.manual&&!queue.has(r.to)&&queue.size<50&&(!r.fit||r.fit==='general'))queue.set(r.to,r);reset();render()};
 async function poll(initial=false){
  clearTimeout(timer);const requested=mode;
  try{const s=await api('state?mode='+mode);if(mode!==requested)return;
@@ -138,8 +168,8 @@ $('jobs').onclick=()=>switchMode('jobs');$('companies').onclick=()=>switchMode('
 $('goal').oninput=()=>{$('goal').value=$('goal').value.replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)%16)).replace(/\D/g,'')};
 $('searchForm').onsubmit=action(async()=>{
  if(Number($('goal').value)>500){alertMsg('Choose a target of 1 to 500.');return}
- if(mode==='companies'&&!requireAccount()){alertMsg('Connect Gmail and scan Sent to exclude past recipients.');return}
- state=await api('start',{query:$('query').value,mode,goal:Number($('goal').value)||null,profile,account:account.account||'',days:Number($('days').value||7),local:$('engine').value==='local'});render();poll()
+
+ state=await api('start',{query:$('query').value,mode,goal:Number($('goal').value)||null,profile,account:account.account||'',days:Number($('days').value||7),local:$('engine').value==='local',google:$('engine').value==='google'});render();poll()
 });
 $('stop').onclick=action(async()=>{await api('stop',{});$('progress').textContent='Stopping…'});
 $('editProfile').onclick=$('profile2').onclick=()=>{$('profile').value=profile;open('profileBox')};
@@ -217,24 +247,34 @@ $('draft').onclick=action(async()=>{
    const res=await api('pilot/drafts',{profile,account:account.account||'',model:$('ai').value,items:[item]});
    drafts.push(res.drafts[0]);$('drafts').append(draftEditor(drafts.at(-1)));
   }
-  review=drafts;$('reviewNote').textContent='Edit your messages below. Each will include '+cv.name+'.';$('preview').disabled=false;
+  review=drafts;reviewStatus('Edit your messages below. Each includes '+cv.name+'. Check Sent to see the final Send button.');$('preview').disabled=false;
+  $('review').scrollIntoView({block:'start'});
  }catch(e){reset();throw e}
 });
 $('back').onclick=()=>{if(!locked)reset()};
+$('confirmBox').onclose=()=>{if(!locked&&review)reviewStatus('Nothing sent. Check Sent again when you are ready.')};
+function reviewStatus(text,error=false){
+ $('reviewNote').textContent=text;$('reviewNote').dataset.error=error?'yes':'no';
+}
 $('preview').onclick=action(async()=>{
- if(!requireAccount())return;
- $('reviewNote').textContent='Checking Gmail Sent for each address…';
- const r=await mail('preview',{drafts:review,files:[cv]});
- $('reviewNote').textContent=r.previous.length?'Already contacted: '+r.previous.join(', '):'Review your messages before sending.';
- if(!r.ticket)return;
+ if(!account.email||!account.done){reviewStatus('Connect Gmail and finish the first Sent scan to send. Your drafts have not been sent.',true);open('mailBox');return}
+ if(!review?.length||!cv){reviewStatus('Prepare drafts with a CV before sending.',true);return}
+ reviewStatus('Checking Gmail Sent for '+review.length+' recipient(s)… Nothing has been sent.');
+ let r;
+ try{r=await mail('preview',{drafts:review,files:[cv]})}
+ catch(e){reviewStatus('Could not prepare the send confirmation. '+e.message+' No emails sent. Your drafts are still here.',true);return}
+ if(!r.ticket){reviewStatus('Nothing to send. All selected addresses are already in Sent: '+r.previous.join(', '),true);return}
+ reviewStatus('Ready for confirmation. Nothing sent yet.'+(r.previous.length?' Already contacted: '+r.previous.join(', '):''));
  $('summary').textContent='From '+r.email+' · '+r.files[0].name+' · '+r.drafts.length+' separate emails. Approval expires in 5 minutes.'+(r.previous.length?' Skipped: '+r.previous.join(', '):'');
  $('finalList').replaceChildren(...r.drafts.map(row=>{const d=el('details');d.append(el('summary',row.to+' — '+row.subject),el('p',row.body));return d}));
  $('approve').textContent='Send '+r.drafts.length+' email'+(r.drafts.length===1?'':'s');
  $('approve').onclick=action(async()=>{
   $('confirmBox').close();$('reviewNote').textContent='Sending. Keep CareerPilot open. Do not retry until you check Gmail Sent.';
-  const out=await mail('send',{ticket:r.ticket});
+  let out;
+  try{out=await mail('send',{ticket:r.ticket})}
+  catch(e){reviewStatus('Sending stopped. '+e.message+' Check Gmail Sent before retrying. Use Check Sent again for a new confirmation.',true);return}
   for(const a of [...out.sent,...r.previous])queue.delete(a);
-  reset();render();$('batchNote').textContent='Gmail accepted '+out.count+' of '+r.drafts.length+' emails. '+(out.error?'Stopped at '+out.failed+': '+out.error:'Check application history for replies.');
+  reset();render();$('sendPane').scrollIntoView({block:'start'});$('batchNote').textContent='Gmail accepted '+out.count+' of '+r.drafts.length+' emails. '+(out.error?'Stopped at '+out.failed+': '+out.error:'Check application history for replies.');
  });
  open('confirmBox');
 });

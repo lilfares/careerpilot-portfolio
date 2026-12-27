@@ -143,8 +143,9 @@ def visible_date(text):
 def evidence(item,html,mode,days=7):
     p=Listing();p.feed(html);p.close()
     txt=' '.join(' '.join(p.text).split())
+    import postings
     hits=list(jobs(p.json))
-    if len(hits)>1 and mode=='jobs':return {**item,'reason':'Multiple postings; check each listing manually.'}
+    if len(hits)>1 and mode=='jobs':return None
     job=hits[0] if len(hits)==1 else {}
     org=job.get('hiringOrganization') or {}
     if not isinstance(org,dict):org={}
@@ -160,6 +161,14 @@ def evidence(item,html,mode,days=7):
     role=research.clean(job.get('title') or title,190)
     if re.search(r'help\s*desk|it support|technical support|service desk|الدعم الفني|دعم فني|دعم تقني|desktop support|IT help|IT operations support|support (?:engineer|technician|analyst|specialist)',role,re.I):return None
     date_str=job.get('datePosted') or (p.dates[0] if len(p.dates)==1 else '')
+    if mode=='jobs':
+        if postings.EXPIRED.search(txt) or postings.LIST.search(role):return None
+        if not job and not postings.direct(item['url']):return None
+        stated=postings.posting_dates(txt)
+        parsed=date(date_str)
+        if parsed:stated.add(parsed.date().isoformat())
+        if len(stated)>1:return {**item,'reason':'Sources on the page disagree on the posting date.'}
+        if not date_str and len(stated)==1:date_str=next(iter(stated))
     if not date_str and not job:date_str=visible_date(txt)
     posted=date(date_str)
     until=date(job.get('validThrough'))
@@ -183,7 +192,10 @@ def evidence(item,html,mode,days=7):
     city=research.clean(addr.get('addressLocality'),60) if isinstance(addr,dict) else ''
     country=research.clean(addr.get('addressCountry'),60) if isinstance(addr,dict) else ''
     if mode=='jobs' and country and country.casefold() not in ('sa','sau','ksa','saudi arabia','kingdom of saudi arabia','السعودية','المملكة العربية السعودية'):return None
-    if not city:
+    if mode=='jobs' and (postings.FOREIGN.search(city) or postings.FOREIGN.search(p.meta.get('job:location',''))):return None
+    if mode=='jobs' and not city and not country:
+        city=postings.job_location(txt,p.meta.get('job:location',''),title)
+    if not city and mode!='jobs':
         m=re.search(r'\b(Riyadh|Jeddah|Dammam|Khobar|Jubail|Makkah|Medina|Tabuk|Abha|Dhahran|Taif|Saudi Arabia|KSA)\b|الرياض|جدة|الدمام|الخبر|السعودية',p.meta.get('job:location','')+' '+txt,re.I)
         city=m.group() if m else ''
     if mode=='jobs' and not posted:return {**item,'reason':'Posting date not verified.'}
@@ -192,8 +204,13 @@ def evidence(item,html,mode,days=7):
     if mode=='jobs' and city and not country and not re.search(r'Riyadh|Jeddah|Dammam|Khobar|Jubail|Makkah|Medina|Tabuk|Abha|Dhahran|Taif|Saudi Arabia|KSA|الرياض|جدة|الدمام|الخبر|السعودية',city,re.I):return {**item,'reason':'Saudi location not verified.'}
     if job.get('description'):
         desc=Listing();desc.feed(str(job['description'])[:35000]);txt=' '.join(desc.text)+' '+txt
-    return {**item,'location':city or country,'role':role,'company':name,'posted':posted.date().isoformat() if posted and mode=='jobs' else '',
-            'contacts':contacts,'excerpt':research.clean(txt,1400),'reason':''}
+    if mode=='jobs':
+        if postings.EXPIRED.search(txt):return None
+        if not job and not re.search(r'apply now|apply for|apply on|apply to|submit (?:your )?application|how to apply|job description|requirements|responsibilities|تقديم الطلب|التقديم|متطلبات الوظيفة|المسؤوليات|وصف الوظيفة',txt,re.I):return {**item,'reason':'No application instructions found.'}
+        if not re.search(r'apply now|apply for|apply on|apply to|submit (?:your )?application|how to apply|تقديم الطلب|التقديم|تقدم الآن',txt,re.I) and not job.get('directApply') and not job.get('url') and not until:return {**item,'reason':'Application route not verified.'}
+        if not job and not p.dates and not stated and not re.search(r'posted|published|نشر|منذ|قبل',txt,re.I):return {**item,'reason':'Posting date not verified.'}
+    return {**item,'scope':'Date on this listing · original posting may be older' if mode=='jobs' else '','location':city or country,'role':role,'company':name,'posted':posted.date().isoformat() if posted and mode=='jobs' else '',
+            'requirements':txt[:35000] if mode=='jobs' else '','contacts':contacts,'excerpt':research.clean(txt,1400),'reason':''}
 
 def public_query(text):
     return (isinstance(text,str) and 2<=len(text.strip())<=250 and not re.search(r'[@<>\r\n]|https?://|(?:password|token|secret|api.key|bearer)\s*[:=]',text,re.I)
@@ -250,7 +267,9 @@ class Review(BaseModel):
 
 def contacted(current,addr):
     if history.has(current,addr):return True
-    response=gmail.call(current['access'],'messages',params={'q':'in:sent to:'+addr,'maxResults':1,'fields':'messages(id),nextPageToken'})
+    response=gmail.call(current['access'],'messages',params={'q':'in:sent {to:'+addr+' cc:'+addr+' bcc:'+addr+'}','maxResults':1,'fields':'messages(id),nextPageToken,resultSizeEstimate'})
+    if not isinstance(response,dict) or (not response.get('messages') and not response.get('nextPageToken') and response.get('resultSizeEstimate')!=0 and response.get('messages')!=[]):
+        raise HTTPException(502,'Gmail did not return a complete Sent check. Retry before sending.')
     found=bool(response.get('messages') or response.get('nextPageToken'))
     if found:history.record(current,[addr],'sent-check')
     return found

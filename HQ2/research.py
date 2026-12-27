@@ -70,17 +70,17 @@ def normalize(rows, limit, jobs=False):
 
 
 def ddgs_python():
-    # Reuse the user's existing Open WebUI Python environment without modifying it.
-    for venv in (ROOT.parent / ".venv", ROOT.parent.parent / "LocalAI" / ".venv"):
+    # Use the project virtual environment.
+    for venv in (ROOT.parent / ".venv",):
         py = venv / "Scripts" / "python.exe"
         if py.is_file() and (venv / "Lib" / "site-packages" / "ddgs").is_dir():
             return py
     return None
 
 
-def from_ddgs(py, query, limit):
+def from_ddgs(py, query, limit, timelimit=None):
     process = subprocess.run([str(py), "-I", str(DDGS_HELPER)], cwd=str(ROOT),
-                             input=json.dumps({"query": query, "limit": limit}).encode("utf-8"),
+                             input=json.dumps({"query": query, "limit": limit, "timelimit": timelimit}).encode("utf-8"),
                              capture_output=True, timeout=12,
                              creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     if process.returncode:
@@ -142,23 +142,30 @@ def html_search(query):
 class NoMatches(ValueError):
     """A response without usable links is not proof that a different query will fail."""
 
-def searx(query,limit,jobs):
+def searx(query,limit,jobs,google=False,days=7):
     with httpx.Client(timeout=8,trust_env=False,follow_redirects=False) as client:
-        r=client.get('http://127.0.0.1:8081/search',params={'q':query,'format':'json','categories':'general','language':'all'})
+        params={'q':query,'format':'json','categories':'general','language':'all'}
+        if jobs:params['time_range']='day' if days==1 else 'week' if days<=7 else 'month'
+        if google:params['engines']='google'
+        r=client.get('http://127.0.0.1:8081/search',params=params)
         r.raise_for_status()
         rows=normalize([{'title':x.get('title'),'href':x.get('url'),'body':x.get('content')} for x in r.json()['results'] if isinstance(x,dict)],limit,jobs)
-        if rows:return 'SearXNG',rows
+        if rows:return ('Google via SearXNG' if google else 'SearXNG'),rows
         raise NoMatches('No results from the local search engine.')
 
-def search(query, limit, jobs=False,local=False):
+def search(query, limit, jobs=False,local=False,google=False,days=7):
+    if google:
+        try:return searx(query,limit,jobs,True,days)
+        except (httpx.HTTPError,ValueError,KeyError,TypeError,OSError):
+            raise ValueError('Google via SearXNG unavailable. Check port 8081, JSON and the Google engine.') from None
     if local:
-        try:return searx(query,limit,jobs)
+        try:return searx(query,limit,jobs,days=days)
         except (httpx.HTTPError,ValueError,KeyError,TypeError):
             raise ValueError('SearXNG is unavailable at 127.0.0.1:8081. Enable JSON or switch to web search.') from None
     py = ddgs_python()
     if py:
         try:
-            rows = normalize(from_ddgs(py, query, min(limit * 2, 30)), limit, jobs)
+            rows = normalize(from_ddgs(py, query, min(limit * 2, 30), ('d' if days==1 else 'w' if days<=7 else 'm') if jobs else None), limit, jobs)
             if rows:
                 return "DDGS", rows
         except (ValueError, OSError, subprocess.SubprocessError):

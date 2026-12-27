@@ -62,7 +62,7 @@ def draft(item,profile,ai,feedback=None):
         ranked=sorted(bits,key=lambda b:len(set(skills(b))&set(skills(listing))),reverse=True)
         lines.append(' '.join(ranked[:2])[:550])
     if 'Information Systems' in profile and not any('Information Systems' in line for line in lines):
-        lines.insert(2,'My background is in Information Systems'+(' at King Abdulaziz University.' if 'King Abdulaziz University' in profile else '.'))
+        lines.insert(2,'My background is in Information Systems.')
     if item.detail.strip():lines.append(item.detail.strip())
     lines.append('I’ve attached my CV for your review.')
     signature=re.search(r'\bI[’\']m ([^\n.]{1,60})[.]',profile)

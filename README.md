@@ -2,7 +2,7 @@
 
 **Local-first job-search and application workflow for Windows.** Built with AI-assisted development to reduce the time spent researching suitable employers, checking previous outreach, composing relevant applications, and following up.
 
-This is a standalone portfolio snapshot of the 27 December 2026 desktop build. It does not include the developer's Gmail account, contacts database, CV, keys, tokens, or previous private repository history. This is a prototype, not a production hiring platform.
+This is a standalone portfolio version of the 27 December 2026 desktop build, including the quick-search update. It does not include the developer's Gmail account, contacts database, CV, keys, tokens, or previous private repository history. This is a prototype, not a production hiring platform.
 
 ## Get started (Windows)
 
@@ -60,15 +60,17 @@ For an optional free-tier API test, create a [Groq API key](https://console.groq
 4. Scan Sent history to populate the local deduplication database, then later run incremental scans for new recipients.
 5. Test with your own address before sending real applications. Review each draft and its intended recipient, then approve the batch in the dashboard. A Gmail send receipt indicates provider acceptance, not proof of delivery or reading.
 
-No Gmail connection is required for basic discovery. Google's API verification, testing limits and user consent requirements apply.
+You can search without Gmail. Connect and scan Sent before sending; without that scan, previous recipients are not excluded. Google's API verification, testing limits and user consent requirements apply.
 
 ## Main workflow
 
 - Search for relevant jobs and employer career pages, prioritizing smaller Saudi employers and Riyadh, Jeddah and Dammam. Search is evidence-driven: it checks candidate pages and excludes unsuitable or unconfirmed addresses where possible. Results may be fewer than the requested target.
+- A broad query such as **companies in Riyadh** starts with the public employer directory and defaults to software and IT. For a target of 20, the first pass uses up to nine web queries in addition to the directory. The portfolio contains public site links, not prefilled email addresses. It checks each site for recruitment instructions.
+- For jobs, the app filters search result pages, checks posting dates and flags missing evidence. A published employer address is not a confirmed opening.
 - Add an accurate profile or use local CV analysis (text-based PDF, DOCX or TXT) and rank by role and skills.
 - Import Gmail Sent recipient headers and maintain the local SQLite contact history; avoid sending to an already-contacted address.
 - Generate and edit tailored drafts with either built-in ranking, a local Ollama model or a compatible external API.
-- Preview attachments and recipients, explicitly approve sending, and record provider acceptance.
+- Attach a CV, prepare drafts and select **Check Sent & continue to send**. The final **Send** button appears only after the checks. Review alone sends nothing.
 - Review follow-up signals (potential interviews, assessments, recruiter responses and delivery failures). Optional weekly search and follow-up checks run while the app is open.
 
 Search requires internet access for public results; AI can remain local. The optional SearXNG launcher in HQ2 is for people who already have Docker Desktop; it is not required for normal setup. Search engines can rate-limit or return incomplete results. Never assume that a published address is deliverable or that a company is hiring.
@@ -95,7 +97,7 @@ Browser dashboard → FastAPI → discovery / ranking / drafting
 
 ## Offline smoke tests
 
-Run `.venv\\Scripts\\python.exe -m unittest discover -s tests -v` from the project folder. All four smoke tests passed in an isolated test environment. These fixtures check dashboard access, the API guard, contact deduplication, local model configuration and draft generation without sending email or calling live services.
+Run `.venv\\Scripts\\python.exe -m unittest discover -s tests -v` from the project folder. The tests cover dashboard access, the API guard, contact deduplication, local model configuration, draft generation, broad employer searches and job filtering. They use temporary storage and mocked pages; they do not send messages or make live web requests.
 
 ## What I would improve next
 
@@ -104,4 +106,4 @@ Run `.venv\\Scripts\\python.exe -m unittest discover -s tests -v` from the proje
 - Add a portable, platform-neutral credential store and broader automated end-to-end tests using mocked search and Gmail.
 - Keep the human approval boundary for outgoing communications and explain search evidence more clearly.
 
-The previous desktop update reported 28 automated checks passing in its test environment; this does not prove live search accuracy, Gmail delivery or successful setup on every machine. This portfolio snapshot removes real example contact data and adds simplified setup and model selection. See the source for implementation details.
+The portfolio excludes personal profiles, mailbox data and saved contact examples. Offline tests do not establish live search accuracy, Gmail delivery or successful setup on every machine.

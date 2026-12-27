@@ -7,7 +7,7 @@ import writing
 from upload_data import Upload,unpack
 
 def pdf(raw):
-    programs=[Path(sys.executable),Path.home()/'LocalAI/.venv/Scripts/python.exe']
+    programs=[Path(sys.executable)]
     for exe in programs:
         if not exe.is_file():continue
         try:
@@ -48,7 +48,7 @@ def analyze(cv:Upload):
     for line in content.splitlines():
         line=' '.join(line.split())
         if not 25<=len(line)<=280 or re.search(r'@|https?://|\d[\d ()+-]{7,}\d',line):continue
-        if re.search(r'(?i)\b(?:training|internship|built|designed|developed|project|SQL|Oracle|SAUDIA|Information Systems)\b|تدريب|مشروع',line):
+        if re.search(r'(?i)\b(?:training|internship|built|designed|developed|project|SQL|Oracle|Information Systems)\b|تدريب|مشروع',line):
             facts.append(line)
     return dict(skills=skills,checks=checks,facts=list(dict.fromkeys(facts))[:5])
 

@@ -7,7 +7,7 @@ from concurrent.futures import ThreadPoolExecutor
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 import gmail_hq as gmail
-import contacts
+import contacts,brief,recovery
 
 router = APIRouter(prefix='/api/followups')
 SA = timezone(timedelta(hours=3))
@@ -107,6 +107,12 @@ def inspect(access, mid, prior, sent_threads):
     item['failed']=identify_failure(info,prior) if item['kind']=='bounce' else ''
     if item['kind']=='bounce' and not item['failed']:return None
     item['action']=item['action'] if not item['failed'] else 'Possible delivery failure. Verify the address in Gmail before retrying.'
+    item.update(brief.context(info,item))
+    if item['kind'] in ('interview','assessment','request','reply') and gmail.ID.fullmatch(info['thread']):
+        try:
+            result=gmail.call(access,'threads/'+info['thread'],params={'format':'metadata','fields':'messages(id,internalDate,labelIds)'})
+            item['answered']=any('SENT' in m.get('labelIds',[]) and int(m.get('internalDate',0))>info['date'] for m in result.get('messages',[]))
+        except (HTTPException,ValueError,KeyError,OSError):item['answered']=False
     return item
 
 def scan(current, full=False):
@@ -118,6 +124,7 @@ def scan(current, full=False):
         last=c.execute('SELECT watermark FROM followup_scan WHERE account=?',(key,)).fetchone()[0]
         since=start-30*DAY if full or not last or last>start else max(start-30*DAY,last-DAY)
         seen={r[0] for r in c.execute('SELECT mid FROM followup_seen WHERE account=? AND stamp>=?',(key,since))}
+        if full:seen.clear()
         prior={r[0] for r in c.execute('SELECT address FROM recipients WHERE account=?',(key,))}
         sent_threads={r[0] for r in c.execute('SELECT thread FROM applications WHERE account=?',(key,)) if r[0]}
     access=current['access']
@@ -151,9 +158,10 @@ def scan(current, full=False):
             with contacts.db() as c:
                 for mid,it in data:
                     if it:
-                        blob=gmail.protected(__import__('json').dumps({k:it[k] for k in ('sender','subject','action','failed')},ensure_ascii=False).encode())
-                        c.execute('''INSERT OR IGNORE INTO followup(account,mid,thread,stamp,kind,due,day,detail)
-                              VALUES(?,?,?,?,?,?,?,?)''',(key,mid,it['thread'],it['ts'],it['kind'],it['due'],it['day'],blob))
+                        blob=gmail.protected(__import__('json').dumps({k:it[k] for k in ('sender','subject','action','failed','who','role','summary','excerpt','answered')},ensure_ascii=False).encode())
+                        c.execute('''INSERT INTO followup(account,mid,thread,stamp,kind,due,day,detail)
+                              VALUES(?,?,?,?,?,?,?,?) ON CONFLICT(account,mid) DO UPDATE SET
+                              detail=excluded.detail,kind=excluded.kind,due=excluded.due,day=excluded.day''',(key,mid,it['thread'],it['ts'],it['kind'],it['due'],it['day'],blob))
                         if it['failed']:
                             c.execute('UPDATE applications SET status=? WHERE account=? AND address=?',('Possible bounce',key,it['failed']))
                     c.execute('INSERT OR IGNORE INTO followup_seen VALUES(?,?,?)',(key,mid,start))
@@ -173,6 +181,7 @@ def items(current, history=False):
         cp,enabled=c.execute('SELECT watermark,notifications FROM followup_scan WHERE account=?',(key,)).fetchone() or (0,0)
         rows=c.execute('''SELECT mid,thread,stamp,kind,due,day,detail,dismissed,notified
                  FROM followup WHERE account=? ORDER BY stamp DESC,mid DESC''',(key,)).fetchall()
+    alternatives=recovery.visible(current)
     heads=set()
     result=[]
     for mid,thread,stamp,kind,due,day,detail,dismissed,notified in rows:
@@ -180,6 +189,8 @@ def items(current, history=False):
         heads.add(thread)
         if not history and (dismissed or not latest or kind=='update'):continue
         info=json.loads(gmail.protected(detail,True))
+        if kind=='bounce':info['alternative']=alternatives.get(mid,{'type':'waiting','message':'Queued for automatic search.'})
+        if info.get('answered') and not history:continue
         expired=bool(due and due<=now or day and day<datetime.now(SA).date().isoformat())
         if expired:priority=3
         elif kind in ('interview','assessment','request'):priority=0
@@ -240,7 +251,9 @@ def pump():
             if token:
                 with gmail.lock:
                     cur=gmail.session.copy() if gmail.session else None
-                if cur:run(cur)
+                if cur:
+                    run(cur)
+                    recovery.pending(cur)
         except Exception:pass
         wake.wait(PERIOD)
         wake.clear()
@@ -290,3 +303,13 @@ def mark(req:Request):
         init(c)
         c.execute('UPDATE followup SET dismissed=? WHERE account=? AND mid=?',(int(req.dismissed),contacts.owner(current),req.mid))
     return items(current,req.history)
+
+@router.post('/alternative')
+def alternative(req:Request):
+    current=gmail.account(req.account)
+    with contacts.db() as c:
+        init(c)
+        if not c.execute("SELECT 1 FROM followup WHERE account=? AND mid=? AND kind='bounce' AND dismissed=0",(contacts.owner(current),req.mid)).fetchone():
+            raise HTTPException(404,'Choose an active delivery failure.')
+    threading.Thread(target=recovery.run,args=(current,req.mid,True),daemon=True).start()
+    return {'busy':True}
