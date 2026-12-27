@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CareerPilot</title><!-- Personal AI HQ launcher compatibility -->
+<link rel="stylesheet" href="/assets/app.css"><script defer src="/assets/app.js"></script><script defer src="/assets/assistant.js"></script></head>
+<body>
+<header><div class="wrap top"><strong class="brand"><i aria-hidden="true"></i>CareerPilot</strong><div class="actions"><button id="settings" class="link">Settings</button><button class="line" id="mail">Connect Gmail</button></div></div></header>
+<main class="wrap">
+<nav aria-label="Tasks"><button id="inboxTab" aria-pressed="false">Follow-ups <span id="attention"></span></button><button id="find" aria-pressed="true">Find opportunities</button><button id="send" aria-pressed="false">Send applications <span id="n"></span></button></nav>
+<p id="alert" role="alert" hidden></p>
+<section id="inboxPane" hidden>
+<div class="bar"><h1>Follow-ups</h1><button id="refreshInbox" class="primary">Check now</button></div>
+<p id="inboxStatus" role="status"></p>
+<div class="actions inboxOptions">
+<label class="check"><input type="checkbox" id="desktop">Windows alerts</label>
+<label class="check"><input type="checkbox" id="showHistory">Include updates and handled mail</label>
+<button id="rescanInbox" class="link">Recheck 30 days</button></div>
+<div id="inboxRows"></div>
+</section>
+<section id="searchPane">
+<form id="searchForm">
+<div class="bar"><div class="switch"><button type="button" aria-pressed="true" id="jobs">Jobs</button><button type="button" id="companies" aria-pressed="false">Employer emails</button></div><div class="actions"><button type="button" id="schedule" class="link">Weekly search</button><button type="button" id="editProfile" class="link">Edit profile</button></div></div>
+<div class="fields"><label class="stretch">Search for<input id="query" required maxlength="160" autocomplete="off"></label>
+<label>Target <small>optional</small><input id="goal" type="text" inputmode="numeric" maxlength="3" placeholder="No target"></label>
+<button class="primary" id="start">Search</button><button type="button" id="stop" hidden>Stop</button></div>
+<div class="bar options"><p id="scope"></p><label id="when">Posted <select id="days"><option value="7">Last 7 days</option><option value="14">Last 14 days</option><option value="30">Last 30 days</option></select></label></div>
+<div class="direct"><span>Open search in</span><a id="linkedin" target="_blank" rel="noopener noreferrer">LinkedIn ↗</a><a id="google" target="_blank" rel="noopener noreferrer">Google ↗</a><a id="bayt" target="_blank" rel="noopener noreferrer">Bayt ↗</a><a id="english" target="_blank" rel="noopener noreferrer">Google · CV requests ↗</a><a id="arabic" target="_blank" rel="noopener noreferrer">Google · Arabic ↗</a></div>
+</form>
+<div class="bar resultHead"><strong id="count"></strong><button class="link" id="selectAll" hidden>Select available emails</button></div>
+<p id="progress" role="status"></p>
+<div id="rows"></div>
+<details id="leads" hidden><summary id="leadCount"></summary><p id="leadInfo"></p><div id="leadList"></div></details>
+</section>
+<section id="sendPane" hidden>
+<div class="bar"><h1>Applications</h1><button class="link" id="history">Application history</button></div>
+<p id="batchNote" role="status"></p>
+<div id="composer">
+<div class="bar fields"><label class="stretch">CV attachment <input type="file" id="cv" accept=".pdf,.docx,.txt"></label>
+<button class="line" id="self">Send test to myself</button></div>
+<div class="bar"><button class="link" id="profile2">Edit profile</button><label>Tailoring <select id="ai"><option value="">Local ranking</option><option value="qwen3.5:4b">Ollama · Local model</option><option value="external">External AI</option></select></label></div>
+<div id="queue"></div>
+<button id="draft" class="primary">Prepare drafts</button>
+</div>
+<div id="review" hidden><p id="reviewNote"></p><div id="drafts"></div>
+<div class="bar"><button id="back" class="line">Change selection</button><button class="primary" id="preview">Review batch</button></div></div>
+</section>
+</main>
+<dialog id="weeklyBox"><h2>Weekly job search</h2>
+<p>Every Sunday at 8:00 AM Saudi time, or the next time CareerPilot is running. Uses your saved profile, checks the past seven days and keeps the previous results separately. No applications are sent.</p>
+<p id="weeklyInfo" role="status"></p>
+<div class="bar"><button class="line close">Close</button><button id="weeklyToggle" class="primary">Enable weekly search</button></div></dialog>
+<dialog id="profileBox"><form id="profileForm"><h2>Application profile</h2>
+<p>Check these facts before using them in an email. CareerPilot learns which skills you add or remove in sent drafts. External AI receives only the role and matching skill names when you select it.</p>
+<label>Review a CV locally<input id="profileCV" type="file" accept=".pdf,.txt,.docx"></label>
+<div id="cvCheck" hidden><p id="cvFindings"></p><div id="cvFacts"></div><button id="useCV" type="button" class="link">Add selected facts to profile</button></div>
+<label>Experience and skills<textarea id="profile" maxlength="2200" rows="8" required></textarea></label>
+<div class="bar"><button type="button" class="line close">Cancel</button><button class="primary">Save profile</button></div></form></dialog>
+<dialog id="mailBox"><h2>Gmail</h2><p id="connection"></p>
+<button id="reconnect" class="primary" hidden>Reconnect Gmail</button>
+<div id="connectPanel"><p>One-time setup: enable the Gmail API and create a Desktop app OAuth client in <a href="https://console.cloud.google.com/apis/credentials" rel="noopener noreferrer" target="_blank">Google Cloud ↗</a>. If the project is in Testing, add your Gmail as a test user. Choose the downloaded JSON here, not a password.</p><label>Google Desktop OAuth client JSON<input type="file" id="oauth" accept=".json"></label>
+<button id="connect" class="primary">Sign in with Google</button></div>
+<div id="connected" hidden><p id="stats"></p><p>Sent scans save addresses only. Follow-ups check incoming mail separately and keep encrypted alert details, not message bodies.</p>
+<div class="actions"><button id="sync" class="primary">Scan all Sent</button><button id="full" class="line" hidden>Rescan all</button><button id="pause" class="line" hidden>Pause</button></div>
+<div class="actions"><button class="link" id="switchGmail">Switch account</button><button class="link" id="disconnect">Disconnect</button></div></div>
+<div class="end"><button class="line close">Close</button></div></dialog>
+<dialog id="confirmBox"><h2>Approve applications</h2><p id="summary"></p><div id="finalList"></div><div class="bar"><button class="line close">Edit drafts</button><button class="primary" id="approve"></button></div></dialog>
+<dialog id="historyBox"><h2>Application history</h2><p>Gmail acceptance does not prove delivery. For incoming mail, use Follow-ups.</p><div id="log"></div><div class="bar"><button class="line close">Close</button><button id="responses" class="primary">Check responses</button></div></dialog>
+<dialog id="settingsBox"><h2>Settings</h2>
+<label>Search engine<select id="engine"><option value="web">Web search · DDGS / DuckDuckGo</option><option value="local">Local SearXNG · port 8081</option></select></label>
+<p id="localHelp" hidden>Start SearXNG on 127.0.0.1:8081 with JSON enabled. You can use the optional Start-SearXNG.cmd in the HQ2 folder if Docker Desktop is running.</p>
+<hr><h3>External AI</h3><p>Optional. Choose this in Send applications to send only the role and matching skill names to your provider. API charges may apply. Your key is encrypted on this Windows account.</p>
+<form id="settingsForm">
+<label>Provider<select id="provider"><option value="openai">OpenAI</option><option value="gemini">Gemini</option><option value="groq">Groq</option><option value="openrouter">OpenRouter</option><option value="custom">Custom · OpenAI compatible</option></select></label>
+<label>Chat completions endpoint<input id="endpoint" type="url" required maxlength="320" autocomplete="off"></label>
+<label>Model ID<input id="model" required maxlength="160" placeholder="Model ID from your provider"></label>
+<label>API key<input id="key" type="password" autocomplete="new-password" maxlength="2048" placeholder="Enter your provider key"></label>
+<p id="providerStatus" role="status"></p>
+<div class="actions"><button type="submit" class="primary">Save provider</button><button id="testProvider" type="button" class="line">Test connection</button><button id="removeProvider" type="button" class="link">Remove key</button></div>
+</form><div class="end"><button class="line close">Close</button></div></dialog>
+</body></html>

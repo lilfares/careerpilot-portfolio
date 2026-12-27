@@ -1,0 +1,433 @@
+{
+  "sizes": [
+    {
+      "domain": "armsit.com",
+      "size": "11-50",
+      "company": "ARMS For Information Technology",
+      "source": "https://www.linkedin.com/company/arms-it",
+      "city": "Riyadh"
+    },
+    {
+      "domain": "aqwas.sa",
+      "size": "11-50",
+      "company": "Aqwas",
+      "source": "https://www.linkedin.com/company/aqwas",
+      "city": "Riyadh"
+    },
+    {
+      "domain": "wesamsoft.com",
+      "size": "11-50",
+      "company": "WesamSoft",
+      "source": "https://www.linkedin.com/company/wesam-altamayoz",
+      "city": "Riyadh"
+    },
+    {
+      "domain": "maxsys.sa",
+      "size": "11-50",
+      "company": "Maxsys",
+      "source": "https://www.linkedin.com/company/maxsys-dev",
+      "city": "Riyadh"
+    },
+    {
+      "domain": "nasaq.io",
+      "size": "11-50",
+      "company": "Nasaq IT نسق",
+      "source": "https://www.linkedin.com/company/nasaqksa",
+      "city": "Riyadh"
+    },
+    {
+      "domain": "sit.com.sa",
+      "size": "11-50",
+      "company": "Saudi Information Technology Company Limited",
+      "source": "https://www.linkedin.com/company/saudi-information-technology-company-limited",
+      "city": "Riyadh"
+    },
+    {
+      "domain": "lun.sa",
+      "size": "11-50",
+      "company": "Lun Startup Studio لون ستديو",
+      "source": "https://www.linkedin.com/company/lun-studio",
+      "city": "Riyadh"
+    },
+    {
+      "domain": "smartcat.sa",
+      "size": "11-50",
+      "company": "Smartcat",
+      "source": "https://www.linkedin.com/company/www.smartcat.sa",
+      "city": "Riyadh"
+    },
+    {
+      "domain": "digico.solutions",
+      "size": "11-50",
+      "company": "Digico Solutions",
+      "source": "https://www.linkedin.com/company/digico-solutions/",
+      "city": "Riyadh"
+    },
+    {
+      "domain": "ether.sa",
+      "size": "11-50",
+      "company": "Ether Tech",
+      "source": "https://www.linkedin.com/company/ethertechsa",
+      "city": "Riyadh"
+    },
+    {
+      "domain": "codeltd.com",
+      "size": "11-50",
+      "company": "CODE LTD",
+      "source": "https://www.linkedin.com/company/codeitsaudi",
+      "city": "Riyadh"
+    },
+    {
+      "domain": "scopetech.technology",
+      "size": "11-50",
+      "company": "Scope Tech",
+      "source": "https://www.linkedin.com/company/scope-tech7",
+      "city": "Riyadh"
+    },
+    {
+      "domain": "rsg.one",
+      "size": "51-200",
+      "company": "RSG (Rock Solid Group)",
+      "source": "https://www.linkedin.com/company/rsg-ksa",
+      "city": "Riyadh"
+    },
+    {
+      "domain": "edm-tech.com",
+      "size": "51-200",
+      "company": "EDM Saudi Arabia - Microsoft Gold Partner",
+      "source": "https://www.linkedin.com/company/edm-saudi-arabia",
+      "city": "Riyadh"
+    },
+    {
+      "domain": "sajaya.com",
+      "size": "51-200",
+      "company": "Sajaya",
+      "source": "https://www.linkedin.com/company/sajayadigital",
+      "city": "Riyadh"
+    },
+    {
+      "domain": "arqami.net",
+      "size": "51-200",
+      "company": "Arqami Smart Technology",
+      "source": "https://www.linkedin.com/company/arqami-smart-technology",
+      "city": "Riyadh"
+    },
+    {
+      "domain": "kinonah.com",
+      "size": "51-200",
+      "company": "Kinonah IT Consulting Services",
+      "source": "https://www.linkedin.com/company/kinonah-info-tech",
+      "city": "Riyadh"
+    },
+    {
+      "domain": "ascon-me.com",
+      "size": "51-200",
+      "company": "ASCON ERP",
+      "source": "https://www.linkedin.com/company/ascon-erp",
+      "city": "Riyadh"
+    },
+    {
+      "domain": "duroob.com",
+      "size": "51-200",
+      "company": "Duroob Technology",
+      "source": "https://www.linkedin.com/company/duroob-technology",
+      "city": "Riyadh"
+    },
+    {
+      "domain": "sharek.com.sa",
+      "size": "51-200",
+      "company": "شارك",
+      "source": "https://www.linkedin.com/company/sharekinfo",
+      "city": "Riyadh"
+    },
+    {
+      "domain": "safatelit.com",
+      "size": "51-200",
+      "company": "Al SAFA Solutions",
+      "source": "https://www.linkedin.com/company/al-safa-solutions",
+      "city": "Riyadh"
+    },
+    {
+      "domain": "amanalbiladsystems.com",
+      "size": "51-200",
+      "company": "أمان البلاد للأنظمة",
+      "source": "https://www.linkedin.com/company/aman-albilad-systems",
+      "city": "Riyadh"
+    },
+    {
+      "domain": "osit.com.sa",
+      "size": "51-200",
+      "company": "OSIT",
+      "source": "https://www.linkedin.com/company/ositsa",
+      "city": "Riyadh"
+    },
+    {
+      "domain": "code.sa",
+      "size": "51-200",
+      "company": "CODE Advanced Company for Information Technology",
+      "source": "https://www.linkedin.com/company/advance-code-it",
+      "city": "Riyadh"
+    }
+  ],
+  "sites": [
+    {
+      "domain": "silq.net",
+      "city": "Riyadh",
+      "url": "https://silq.net/careers",
+      "company": "Careers - SILQ Platform "
+    },
+    {
+      "domain": "element8.sa",
+      "city": "Riyadh",
+      "url": "https://www.element8.sa/careers/",
+      "company": "Careers at Element8"
+    },
+    {
+      "domain": "rsna.com.sa",
+      "city": "Riyadh",
+      "url": "https://rsna.com.sa/ar/career/",
+      "company": "Careers in Riyadh"
+    },
+    {
+      "domain": "fresme.com",
+      "city": "Riyadh",
+      "url": "https://www.fresme.com/sa/careers",
+      "company": "Tech & FinTech Jobs in Riyadh and Jeddah"
+    },
+    {
+      "domain": "origami.sa",
+      "city": "Riyadh",
+      "url": "https://origami.sa/en/careers/",
+      "company": "Careers at Origami"
+    },
+    {
+      "domain": "shyphan.com.sa",
+      "city": "Riyadh",
+      "url": "https://www.shyphan.com.sa/career.html",
+      "company": "Careers at Shyphan"
+    },
+    {
+      "domain": "craft.group",
+      "city": "Riyadh",
+      "url": "https://craft.group/careers/",
+      "company": "Careers - Craft "
+    },
+    {
+      "domain": "sphera.sa",
+      "city": "Riyadh",
+      "url": "https://sphera.sa/en/careers",
+      "company": "Careers - Sphera "
+    },
+    {
+      "domain": "goagiletechnologies.com",
+      "city": "Riyadh",
+      "url": "https://www.goagiletechnologies.com/careers/",
+      "company": "Careers at GoAgile Technologies"
+    },
+    {
+      "domain": "electi.sa",
+      "city": "Riyadh",
+      "url": "https://electi.sa/careers",
+      "company": "Careers at Electi"
+    },
+    {
+      "domain": "global.com.sa",
+      "city": "Riyadh",
+      "url": "https://global.com.sa/careers/",
+      "company": "Careers – Global IT "
+    },
+    {
+      "domain": "btvsys.com",
+      "city": "Riyadh",
+      "url": "https://www.btvsys.com/careers.html",
+      "company": "Careers — ByteVora Solutions "
+    },
+    {
+      "domain": "bilytica.sa",
+      "city": "Riyadh",
+      "url": "https://www.bilytica.sa/en/careers/",
+      "company": "Bilytica: AI and Data Solutions Saudi Arabia "
+    },
+    {
+      "domain": "people.rycefield.com",
+      "city": "Riyadh",
+      "url": "https://people.rycefield.com/careers/riyadh",
+      "company": "Tech Jobs in Riyadh"
+    },
+    {
+      "domain": "shyphan.sa",
+      "city": "Riyadh",
+      "url": "https://www.shyphan.sa/career.html",
+      "company": "Careers at Shyphan"
+    },
+    {
+      "domain": "oxira.sa",
+      "city": "Riyadh",
+      "url": "https://oxira.sa/en/careers/",
+      "company": "Careers: join the Oxira team"
+    },
+    {
+      "domain": "mit.mannai.sa",
+      "city": "Riyadh",
+      "url": "https://mit.mannai.sa/careers",
+      "company": "Careers in Saudi Arabia"
+    },
+    {
+      "domain": "nahil.com.sa",
+      "city": "Riyadh",
+      "url": "https://nahil.com.sa/careers/",
+      "company": "Careers Archive - Nahil "
+    },
+    {
+      "domain": "alpha.com.sa",
+      "city": "Riyadh",
+      "url": "https://alpha.com.sa/en/careers.html",
+      "company": "Careers"
+    },
+    {
+      "domain": "raqmiat.com.sa",
+      "city": "Riyadh",
+      "url": "https://www.raqmiat.com.sa/career.html",
+      "company": "Careers at Raqmiat Tech"
+    },
+    {
+      "domain": "3l.sa",
+      "city": "Riyadh",
+      "url": "https://3l.sa/careers",
+      "company": "3Layers - Enterprise Digital Infrastructure "
+    },
+    {
+      "domain": "nhci.sa",
+      "city": "Riyadh",
+      "url": "https://nhci.sa/en/careers",
+      "company": "Careers"
+    },
+    {
+      "domain": "nazztec.com.sa",
+      "city": "Riyadh",
+      "url": "https://www.nazztec.com.sa/careers/",
+      "company": "Careers at NAZZTEC"
+    },
+    {
+      "domain": "careers.icit.com.sa",
+      "city": "Riyadh",
+      "url": "https://careers.icit.com.sa/",
+      "company": "IT Solutions & AI Services in Riyadh _ Innovations Cloud - Career"
+    },
+    {
+      "domain": "gulfsystems.com.sa",
+      "city": "Riyadh",
+      "url": "https://gulfsystems.com.sa/Careers",
+      "company": "الخليج للأنظمة - Gulf Systems "
+    },
+    {
+      "domain": "nice.com.sa",
+      "city": "Riyadh",
+      "url": "https://www.nice.com.sa/en/jobs.html",
+      "company": "Jobs"
+    },
+    {
+      "domain": "smsit.sa",
+      "city": "Riyadh",
+      "url": "https://smsit.sa/ar/careers",
+      "company": "الوظائف"
+    },
+    {
+      "domain": "pixelit.sa",
+      "city": "Riyadh",
+      "url": "https://pixelit.sa/careers/",
+      "company": "Pixel IT"
+    },
+    {
+      "domain": "srules.com.sa",
+      "city": "Riyadh",
+      "url": "https://www.srules.com.sa/job/",
+      "company": "طلبات التوظيف "
+    },
+    {
+      "domain": "clickandcollect.com.sa",
+      "city": "Riyadh",
+      "url": "https://www.clickandcollect.com.sa/en/careers",
+      "company": "Careers at Click and Collect SA"
+    },
+    {
+      "domain": "cesco.com.sa",
+      "city": "Jeddah",
+      "url": "https://cesco.com.sa/career",
+      "company": "Careers"
+    },
+    {
+      "domain": "dconcept.com.sa",
+      "city": "Riyadh",
+      "url": "https://www.dconcept.com.sa/en/careers",
+      "company": "Concept "
+    },
+    {
+      "domain": "ciphersol.com",
+      "city": "Riyadh",
+      "url": "https://ciphersol.com/careers",
+      "company": "Careers - Cipher Solutions Software development company in Saudi "
+    },
+    {
+      "domain": "sn-tec.com",
+      "city": "Riyadh",
+      "url": "https://www.sn-tec.com/en/careers",
+      "company": "Careers at SNTech"
+    },
+    {
+      "domain": "emisoftech.com",
+      "city": "Dammam",
+      "url": "https://emisoftech.com/careers",
+      "company": "EMI Softech"
+    },
+    {
+      "domain": "ckcompanies-sa.com",
+      "city": "Dammam",
+      "url": "https://ckcompanies-sa.com/career/",
+      "company": "Careers at Connect Knowledge — IT Jobs in Saudi Arabia (Dammam) ·"
+    },
+    {
+      "domain": "bytecode.sa",
+      "city": "Dammam",
+      "url": "https://bytecode.sa/careers",
+      "company": "Careers — BYTECODE "
+    },
+    {
+      "domain": "aala-tech.com",
+      "city": "Riyadh",
+      "url": "https://aala-tech.com/careers/",
+      "company": "Careers at Aala Tech"
+    },
+    {
+      "domain": "pointsksa.com",
+      "city": "Riyadh",
+      "url": "https://pointsksa.com/careers/",
+      "company": "Careers - Points Information Technology "
+    },
+    {
+      "domain": "linktsp.com",
+      "city": "Riyadh",
+      "url": "https://linktsp.com/about-us/careers/",
+      "company": "Careers at Link TSP — Cairo & Riyadh "
+    },
+    {
+      "domain": "saudi.claudion.com",
+      "city": "Riyadh",
+      "url": "https://saudi.claudion.com/hiring",
+      "company": "Claudion "
+    },
+    {
+      "domain": "anwal.sa",
+      "city": "Saudi Arabia",
+      "url": "https://www.anwal.sa/ar/careers",
+      "company": "وظائف في الرياض"
+    },
+    {
+      "domain": "circles.com.sa",
+      "city": "Jeddah",
+      "url": "https://www.circles.com.sa/",
+      "company": "Circles"
+    }
+  ],
+  "examples": []
+}
