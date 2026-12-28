@@ -21,6 +21,10 @@ from http.server import HTTPServer, BaseHTTPRequestHandler
 from pathlib import Path
 from urllib.parse import urlencode, urlsplit, parse_qs
 import httpx
+import ssl
+
+# Use Windows trusted root certificates; certificate verification remains enabled.
+GOOGLE_TLS = ssl.create_default_context()
 from fastapi import HTTPException
 
 SCOPE = 'https://www.googleapis.com/auth/gmail.readonly https://www.googleapis.com/auth/gmail.send'
@@ -109,7 +113,7 @@ def credentials(raw):
 
 def grant(fields):
     try:
-        response = httpx.post(TOKEN,data=fields,timeout=18,trust_env=False,follow_redirects=False)
+        response = httpx.post(TOKEN,data=fields,timeout=18,trust_env=False,follow_redirects=False,verify=GOOGLE_TLS)
         if response.status_code in (400,401,403):
             raise error('Google authorization expired or was refused. Connect Gmail again.',401)
         response.raise_for_status()
@@ -125,7 +129,7 @@ def grant(fields):
 def call(access, path, method='GET', params=None, payload=None):
     try:
         resp = httpx.request(method,API+path,headers={'Authorization':'Bearer '+access},
-                             params=params,json=payload,timeout=20,trust_env=False,follow_redirects=False)
+                             params=params,json=payload,timeout=20,trust_env=False,follow_redirects=False,verify=GOOGLE_TLS)
         if resp.status_code==401:
             raise error('Gmail authorization expired. Reconnect in CareerPilot.',401)
         if resp.status_code==403:

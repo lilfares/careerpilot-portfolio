@@ -6,6 +6,10 @@ import json
 import ipaddress
 import re
 import subprocess
+import ssl
+import os
+import time
+import threading
 
 import httpx
 
@@ -62,7 +66,10 @@ def normalize(rows, limit, jobs=False):
         if jobs and re.search(r"\b(?:help\s*desk|IT support|technical support|service desk)\b|الدعم الفني",
                               title, flags=re.I):
             continue
-        results.append({"title": title, "url": url, "snippet": snippet})
+        result={"title":title,"url":url,"snippet":snippet}
+        if isinstance(row.get('raw_content'),str) and row['raw_content'].strip():
+            result['raw_content']=row['raw_content'][:90000]
+        results.append(result)
         seen.add(url)
         if len(results) >= limit:
             break
@@ -124,7 +131,7 @@ class SearchHTML(HTMLParser):
 
 def html_search(query):
     page = SearchHTML()
-    with httpx.Client(timeout=8, trust_env=False, follow_redirects=False) as client:
+    with httpx.Client(timeout=8, trust_env=False, follow_redirects=False, verify=ssl.create_default_context()) as client:
         with client.stream("GET", "https://html.duckduckgo.com/html/", params={"q": query},
                            headers={"User-Agent": "CareerPilot/1.0 (personal search)",
                                     "Accept": "text/html"}) as response:
@@ -153,7 +160,69 @@ def searx(query,limit,jobs,google=False,days=7):
         if rows:return ('Google via SearXNG' if google else 'SearXNG'),rows
         raise NoMatches('No results from the local search engine.')
 
-def search(query, limit, jobs=False,local=False,google=False,days=7):
+_tavily_lock=threading.Lock()
+_tavily_blocked_until=0.0
+
+def tavily(query,limit,jobs):
+    """Opt-in provider. No default paid requests; do not expose the API key."""
+    global _tavily_blocked_until
+    import settings
+    key=os.getenv('CAREERPILOT_TAVILY_API_KEY','').strip() or settings.search_key()
+    keyless=os.getenv('CAREERPILOT_TAVILY_KEYLESS','')=='1'
+    if not key and not keyless:return []
+    with _tavily_lock:
+        if time.monotonic()<_tavily_blocked_until:return []
+    if key and not settings.reserve_search():return []
+    headers={'Authorization':'Bearer '+key} if key else {'X-Tavily-Access-Mode':'keyless'}
+    try:
+        with httpx.Client(timeout=20,trust_env=False,verify=ssl.create_default_context()) as client:
+            body={'query':query,'max_results':min(limit,20),'search_depth':'basic','auto_parameters':False,
+                  'country':'saudi arabia','include_raw_content':False if jobs else 'markdown','include_usage':True}
+            if not jobs:
+                body['exclude_domains']=['linkedin.com','facebook.com','x.com','instagram.com','tiktok.com','youtube.com','pinterest.com']
+            response=client.post('https://api.tavily.com/search',headers=headers,json=body)
+        if response.status_code in (401,403,429,432,433):
+            with _tavily_lock:_tavily_blocked_until=time.monotonic()+900
+            return []
+        response.raise_for_status()
+        return normalize([{'title':r.get('title'),'href':r.get('url'),'body':r.get('content'),'raw_content':r.get('raw_content')} for r in response.json().get('results',[]) if isinstance(r,dict)],limit,jobs)
+    except (httpx.HTTPError,ValueError,TypeError,OSError):
+        return []
+
+_serper_lock=threading.Lock()
+_serper_blocked_until=0.0
+
+def serper(query,limit,jobs,days=7):
+    """Optional official search endpoint; no account creation or top-ups."""
+    global _serper_blocked_until
+    import settings
+    key=os.getenv('CAREERPILOT_SERPER_API_KEY','').strip() or settings.serper_key()
+    if not key:return []
+    with _serper_lock:
+        if time.monotonic()<_serper_blocked_until:return []
+    if not settings.reserve_serper():return []
+    try:
+        payload={'q':query,'gl':'sa','hl':'ar' if re.search('[أ-ي]',query) else 'en','num':min(limit,20)}
+        if jobs:payload['tbs']='qdr:d' if days==1 else 'qdr:w' if days<=7 else 'qdr:m'
+        with httpx.Client(timeout=12,trust_env=False,verify=ssl.create_default_context(),follow_redirects=False) as client:
+            response=client.post('https://google.serper.dev/search',headers={'X-API-KEY':key,'Content-Type':'application/json'},json=payload)
+        if response.status_code in (401,402,403,429):
+            with _serper_lock:_serper_blocked_until=time.monotonic()+900
+            return []
+        response.raise_for_status()
+        return normalize([{'title':r.get('title'),'href':r.get('link'),'body':r.get('snippet')} for r in response.json().get('organic',[]) if isinstance(r,dict)],limit,jobs)
+    except (httpx.HTTPError,ValueError,TypeError,OSError):return []
+
+def search(query,limit,jobs=False,local=False,google=False,days=7,prefer_tavily=True,allow_tavily=True,prefer_serper=False):
+    import search_cache
+    k=search_cache.key_for(query,limit,jobs,local,google,days,prefer_tavily,allow_tavily,prefer_serper)
+    cached=search_cache.get(k,jobs)
+    if cached:return cached
+    provider,rows=_search(query,limit,jobs,local,google,days,prefer_tavily,allow_tavily,prefer_serper)
+    search_cache.put(k,provider,rows)
+    return provider,rows
+
+def _search(query, limit, jobs=False,local=False,google=False,days=7,prefer_tavily=True,allow_tavily=True,prefer_serper=False):
     if google:
         try:return searx(query,limit,jobs,True,days)
         except (httpx.HTTPError,ValueError,KeyError,TypeError,OSError):
@@ -162,6 +231,12 @@ def search(query, limit, jobs=False,local=False,google=False,days=7):
         try:return searx(query,limit,jobs,days=days)
         except (httpx.HTTPError,ValueError,KeyError,TypeError):
             raise ValueError('SearXNG is unavailable at 127.0.0.1:8081. Enable JSON or switch to web search.') from None
+    if prefer_tavily and allow_tavily:
+        rows=tavily(query,limit,jobs)
+        if rows:return "Tavily", rows
+    if prefer_serper:
+        rows=serper(query,limit,jobs,days)
+        if rows:return 'Serper',rows
     py = ddgs_python()
     if py:
         try:
@@ -173,7 +248,19 @@ def search(query, limit, jobs=False,local=False,google=False,days=7):
     try:
         rows = normalize(html_search(query), limit, jobs)
     except (httpx.HTTPError, ValueError, OSError):
+        if not prefer_serper:
+            rows=serper(query,limit,jobs,days)
+            if rows:return 'Serper',rows
+        if allow_tavily and not prefer_tavily:
+            rows=tavily(query,limit,jobs)
+            if rows:return "Tavily",rows
         raise ValueError("Search unavailable. Check your internet connection and retry later.") from None
+    if not rows and not prefer_serper:
+        rows=serper(query,limit,jobs,days)
+        if rows:return 'Serper',rows
+    if not rows and allow_tavily and not prefer_tavily:
+        rows=tavily(query,limit,jobs)
+        if rows:return 'Tavily',rows
     if not rows:
         raise NoMatches("No usable links returned. Try a different query or retry later. The provider may be rate limiting searches.")
     return "DuckDuckGo", rows

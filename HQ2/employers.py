@@ -3,6 +3,7 @@ from pathlib import Path
 import json,re,time,threading
 from urllib.parse import urlsplit,urljoin,unquote
 import pilot,research,channels
+import mail_dns,ranking,writing
 
 directory=json.loads(Path(__file__).with_name('directory.json').read_text(encoding='utf8'))
 sizes={s['domain']:s for s in directory['sizes']}
@@ -27,7 +28,7 @@ def owned(address,host):
 RECRUIT=r'career|vacanc|join.?us|join.?our.?team|work.?with.?us|jobs?|recruit|hiring|employment|وظائ|توظيف|انضم|العمل معنا|فرص العمل'
 CONTACT=r'contact|about.?us|تواصل|اتصل|من نحن'
 TECH=r'software|technology|information systems|digital|web development|app development|ERP|IT solutions|\bIT (?:company|services|consulting|consultancy|firm|provider)\b|cloud|application development|systems integration|programming|تقنية|برمج|التكنولوجيا|التحول الرقمي|نظم المعلومات|تطوير التطبيقات'
-EXCLUDED=('linkedin.com','indeed.com','bayt.com','facebook.com','x.com','instagram.com','youtube.com','t.me','glassdoor.com','google.com','bing.com','pinterest.com','clutch.co','goodfirms.co','tiktok.com','naukrigulf.com','gulftalent.com','jobs.sa','github.com')
+EXCLUDED=('blogspot.com','blogger.com','wordpress.com','wikipedia.org','jooble.org','jobsora.com','expat.com','linkedin.com','indeed.com','bayt.com','facebook.com','x.com','instagram.com','youtube.com','t.me','glassdoor.com','google.com','bing.com','pinterest.com','clutch.co','goodfirms.co','tiktok.com','naukrigulf.com','gulftalent.com','jobs.sa','github.com')
 def official(host):
     return not any(host==h or host.endswith('.'+h) for h in EXCLUDED)
 
@@ -141,10 +142,24 @@ def published(url,p,txt):
         if re.fullmatch(EMAIL,address):add(address,label.strip(),True)
     return emails,roles
 
+def extracted(item):
+    # Only source text supplied by Tavily, never its answer or search snippet.
+    raw=item.get('raw_content')
+    if not isinstance(raw,str) or len(raw.strip())<100:return None
+    p=pilot.Listing()
+    p.meta['og:title']=item.get('title','')
+    p.links=[(url,label) for label,url in re.findall(r'\[([^\]\n]{1,250})\]\(((?:https?://|mailto:)[^\s)]+)\)',raw)]
+    p.form=False
+    clean=' '.join(raw.split())[:90000]
+    return p,clean
+
 def inspect(item,req,prior):
     url=item['url']
     host=domain(url)
     if not official(host):return [],'filtered',None
+    # Advice and multi-company lists are discovery sources, not employer recruitment evidence.
+    if re.search(r'job application email.*(?:tips|guide|example)|(?:top|list of)\s+(?:\d+\s+)?(?:companies|recruitment companies)|(?:دليل شركات|نموذج رسالة|طريقة إرسال السيرة)|career.hub|sample resume',item.get('title','')+' '+url,re.I):
+        return [],'filtered',None
     if company_seen(host,prior):return [],'excluded',None
     detail=sizes.get(host,{})
     site=sites.get(host,{})
@@ -155,17 +170,28 @@ def inspect(item,req,prior):
     known=detail.get('city') or site.get('city') or ''
     issue=''
     office=''
-    if not known and not host.endswith('.sa') and not area(item.get('snippet','')+' '+item['title']):return [],'filtered',None
+    if not known and not host.endswith('.sa') and not area(item.get('snippet','')+' '+item['title']+' '+item.get('raw_content','')[:12000]):return [],'filtered',None
     if not uses_directory(req.query) and not detail and not re.search(TECH,item['title']+' '+item.get('snippet',''),re.I):return [],'filtered',None
     known_contact=next((e for e in directory['examples'] if e['source']==url and e['fit']=='general'),None)
-    queue=[url];visited=set();addresses={};best='';mode='lead';readable=False;relevant=bool(detail or known_contact)
-    while queue and len(visited)<4:
+    broad=not subject(req.query)
+    queue=[url];visited=set();addresses={};best='';mode='lead';readable=False;relevant=bool(detail or known_contact or broad)
+    extracted_urls=set()
+    exclusive_application=False
+    while queue and len(visited)<(5 if req.routing else 4):
         u=queue.pop(0)
         if u in visited:continue
         visited.add(u)
-        try:page,txt=read(u)
-        except Exception:continue
+        try:
+            remote=extracted(item) if u==url else None
+            if remote:
+                page,txt=remote;extracted_urls.add(u)
+            else:page,txt=read(u)
+        except Exception:
+            if u==url and not queue:
+                queue.extend([v for v in ("https://"+host+"/careers","https://"+host+"/contact","https://"+host+"/") if v not in visited])
+            continue
         readable=True
+        exclusive_application=exclusive_application or bool(re.search(r'apply (?:only|exclusively) (?:through|via)|applications? (?:will not|are not) (?:be )?accepted by email|التقديم (?:فقط|حصرا) (?:عبر|من خلال)',txt,re.I))
         observed=area(txt)
         career_page=bool(re.search(RECRUIT,unquote(urlsplit(u).path)+' '+page.meta.get('og:title',''),re.I))
         location=channels.location(txt,observed,host,career_page,known and observed==known)
@@ -184,10 +210,27 @@ def inspect(item,req,prior):
             best=u
             mode='form' if page.form else 'career'
         if any(v[0]<2 and a not in prior for a,v in addresses.items()) and city and relevant:break
+        if u in extracted_urls and not any(v[0]<2 for v in addresses.values()):
+            try:
+                real,real_text=read(u)
+                actual,career_found=published(u,real,real_text)
+                for addr,(rank,proof) in actual.items():
+                    if addr not in addresses or rank<addresses[addr][0]:addresses[addr]=(rank,proof,u,real_text)
+                if actual:
+                    page,txt=real,real_text;extracted_urls.discard(u)
+                    observed=area(txt);loc=channels.location(txt,observed,host,career_page,known and observed==known)
+                    if loc and (not city or city=='Saudi Arabia'):city=loc;office=u
+                    relevant=relevant or bool(re.search(TECH,txt,re.I))
+            except Exception:pass
         for child in child_links(u,page):
             if child not in queue and child not in visited:queue.append(child)
-        if u==url and not queue and not careers and not any(v[0]<2 for v in addresses.values()):
-            queue.extend(['https://'+urlsplit(url).hostname+'/careers','https://'+urlsplit(url).hostname+'/contact'])
+        if u==url and not any(v[0]<2 for v in addresses.values()):
+            root='https://'+urlsplit(url).hostname
+            paths=['/contact','/contact-us','/contactus','/'] if req.routing else ['/careers','/contact']
+            if not queue or req.routing:
+                for path in paths:
+                    candidate=root+path
+                    if candidate not in visited and candidate not in queue:queue.append(candidate)
     if not readable:return [],'unreadable',source(url,'The site did not return a readable public page. No address verified.','lead','',city,label,size,ref)
     if not relevant:return [],'filtered',None
     if issue and not city:return [],'filtered',None
@@ -205,10 +248,13 @@ def inspect(item,req,prior):
             reason=entry['context'] if entry and entry['fit']!='general' else issue
             return [],'unconfirmed',source(link,reason,'review',addr,city,label,size,ref)
         evidence=research.clean(txt,1400)
-        matched=[]
+        dns_status=mail_dns.status(addr.rsplit('@',1)[-1])
+        if dns_status=='invalid':
+            return [],'unconfirmed',source(link,'Published address has no usable DNS mail route. Do not send.','review',addr,city,label,size,ref)
+        matched=ranking.prioritize('General inquiry',writing.matches(req.profile,txt[:14000]))
         row=dict(key=host,company=label,role='General inquiry',location=city,source=link,posted='',to=addr,
-                 proof=proof,days=req.days,evidence=evidence,matched=matched,missing=[],rank=score(city)+(45 if size else 0)+len(matched),
-                 size=size,size_source=ref,checked=int(time.time()),prior_company=False,office=office,scope='Office location · not a job location')
+                 proof=proof,days=req.days,evidence=evidence,matched=matched,missing=[],rank=score(city)+(45 if size else 0)+len(matched)*5+(25 if re.search(TECH,txt,re.I) else 0),
+                 size=size,size_source=ref,checked=int(time.time()),prior_company=False,office=office,scope='Office location · not a job location',mail_dns=dns_status,source_verified_by='Tavily public-page extract' if link in extracted_urls else 'Employer page')
         if entry:
             row.update(context=entry['context'],sector=entry['sector'],fit=entry['fit'],manual=entry.get('manual',False))
             if entry['fit']!='general':row['rank']-=200
@@ -221,8 +267,22 @@ def inspect(item,req,prior):
         return [row],'matched',None
     already=any(a in prior for a,v in addresses.items() if v[0]<2)
     if already:return [],'excluded',None
-    if mode=='form':return [],'unconfirmed',source(best,'Career page with a form. Check the application instructions.','form','',city,label,size,ref)
     route=next(((a,v) for a,v in addresses.items() if v[0]==2 and a not in prior),None)
+    # A published general corporate inbox is not HR. Keep it review-only and never bulk-select it.
+    if route and req.routing:
+        a,v=route
+        txt=v[3];dns_status=mail_dns.status(a.rsplit('@',1)[-1])
+        only_form=bool(re.search(r'apply (?:only|exclusively) (?:through|via)|applications? (?:will not|are not) (?:be )?accepted by email|التقديم (?:فقط|حصرا) (?:عبر|من خلال)',txt,re.I))
+        if dns_status!='invalid' and not only_form and not exclusive_application and not channels.needs_review(txt,host):
+            row=dict(key=host,company=label,role='General inquiry',location=city,source=v[2],posted='',to=a,
+                proof='Public company inbox; not a recruitment address',days=req.days,evidence=research.clean(txt,1400),matched=[],missing=[],
+                rank=score(city)-180,size=size,size_source=ref,checked=int(time.time()),prior_company=False,office=office,
+                scope='Office location · not a vacancy',mail_dns=dns_status,source_verified_by='Tavily public-page extract' if v[2] in extracted_urls else 'Employer page',
+                context='General company inbox, not HR. Review manually and ask for the appropriate recruitment channel before sharing your CV.',
+                sector='',fit='routing',manual=True,channel='General inbox · review only')
+            lead=source(best,'Official application form/careers page. Prefer its instructions.','form' if mode=='form' else 'career','',city,label,size,ref) if best else None
+            return [row],'matched',lead
+    if mode=='form':return [],'unconfirmed',source(best,'Career page with a form. Check the application instructions.','form','',city,label,size,ref)
     if route:
         a,v=route
         return [],'unconfirmed',source(v[2],'General inbox only. Ask for the HR contact before sharing your CV.','routing',a,city,label,size,ref)

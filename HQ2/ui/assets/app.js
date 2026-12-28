@@ -16,8 +16,16 @@ function displayProvider(cfg){
  $('providerStatus').textContent=cfg.configured?'Saved: '+cfg.model:'No external provider connected.';
  $('testProvider').disabled=!cfg.configured;show('removeProvider',cfg.configured)
 }
-$('settings').onclick=action(async()=>{open('settingsBox');show('localHelp',$('engine').value!=='web');displayProvider(await api('settings'))});
-$('settingsBox').onclose=()=>{$('key').value=''};
+function showSearchKey(cfg){$('searchKey').value='';$('searchKeyStatus').textContent=(cfg.configured?'Tavily enabled':'No Tavily key')+' · '+cfg.used+'/'+cfg.limit+' local searches this month';$('testSearchKey').disabled=!cfg.configured;$('removeSearchKey').disabled=!cfg.configured}
+$('saveSearchKey').onclick=action(async()=>{showSearchKey(await api('settings/search',{key:$('searchKey').value}))});
+$('testSearchKey').onclick=action(async()=>{showSearchKey(await api('settings/search/test',{}));$('searchKeyStatus').textContent+=' · Connection confirmed'});
+$('removeSearchKey').onclick=action(async()=>{showSearchKey(await api('settings/search/remove',{}))});
+function showSerper(cfg){$('serperKey').value='';$('serperStatus').textContent=(cfg.configured?'Serper enabled':'No Serper key')+' · '+cfg.used+'/'+cfg.limit+' local searches (initial balance)';$('testSerper').disabled=!cfg.configured;$('removeSerper').disabled=!cfg.configured}
+$('saveSerper').onclick=action(async()=>{showSerper(await api('settings/serper',{key:$('serperKey').value}))});
+$('testSerper').onclick=action(async()=>{showSerper(await api('settings/serper/test',{}));$('serperStatus').textContent+=' · Connection confirmed'});
+$('removeSerper').onclick=action(async()=>{showSerper(await api('settings/serper/remove',{}))});
+$('settings').onclick=action(async()=>{open('settingsBox');show('localHelp',$('engine').value!=='web');showSearchKey(await api('settings/search'));showSerper(await api('settings/serper'));displayProvider(await api('settings'))});
+$('settingsBox').onclose=()=>{$('key').value='';$('searchKey').value='';$('serperKey').value=''};
 $('settingsForm').onsubmit=action(async()=>{
  const data={endpoint:$('endpoint').value,model:$('model').value,key:$('key').value};
  displayProvider(await api('settings',data));
@@ -83,7 +91,8 @@ $('query').oninput=$('days').onchange=directLinks;
 function render(){
  const rows=state.rows||[];
  const savedCount=mode==='companies'?(state.leads||[]).filter(x=>x.kind==='snapshot'&&x.fit==='general').length:0;
- $('count').textContent=state.query?rows.length+(mode==='jobs'?' jobs':' live matches')+(state.goal?' / '+state.goal+' requested':'')+(savedCount?' · '+savedCount+' published contacts to check':''):'';
+ const routeCount=rows.filter(r=>r.fit==='routing').length;
+ $('count').textContent=state.query?(mode==='jobs'?rows.length+' jobs':(rows.length-routeCount)+' recruitment contacts'+(routeCount?' + '+routeCount+' general inboxes (review only)':''))+(state.goal?' / '+state.goal+' requested':'')+(savedCount?' · '+savedCount+' published contacts to check':''):'';
  const stored=state.leads||[];
  const published=stored.filter(r=>r.kind==='snapshot'&&r.fit==='general');
  const leads=stored.filter(r=>r.kind!=='snapshot'||r.fit!=='general');
@@ -110,7 +119,7 @@ function render(){
     }));b.disabled=queue.has(r.address);status.textContent=queue.get(r.address)?.pending||'';actions.append(b);section.append(actions,status);return section;
    }))
  }
- const stats=[mode==='companies'&&!account.done?'Sent history not checked · Connect Gmail to exclude previous contacts':'',state.fallback?'Using software and IT companies for your broad search':'',state.checked?state.checked+' pages checked':'',state.excluded?state.excluded+' previous contacts skipped':'',state.providers?.join(' / '),state.unreadable?state.unreadable+' unreadable':'',state.filtered?state.filtered+' filtered':'',state.checked_sent&&state.sync_stamp?'Sent index as of '+new Date(state.sync_stamp*1000).toLocaleString('en-GB',{timeZone:'Asia/Riyadh'}):state.local_count?'Local history: '+state.local_count+' addresses':'',state.sync_note,state.sources?.join(' ')].filter(Boolean);
+ const stats=[state.fallback?'Using software and IT companies for your broad search':'',state.checked?state.checked+' pages checked':'',state.excluded?state.excluded+' previous contacts skipped':'',state.providers?.join(' / '),state.queries?state.queries+'/'+(state.query_budget||'?')+' queries completed':'',state.discovered?state.discovered+' new candidate pages':'',state.queue?state.queue+' pages queued':'',state.query_errors?state.query_errors+' query errors':'',state.tavily_budget?'Tavily slots '+(state.tavily_slots||0)+'/'+state.tavily_budget:'',state.unreadable?state.unreadable+' unreadable':'',state.filtered?state.filtered+' filtered':'',state.checked_sent&&state.sync_stamp?'Sent index as of '+new Date(state.sync_stamp*1000).toLocaleString('en-GB',{timeZone:'Asia/Riyadh'}):state.local_count?'Local history: '+state.local_count+' addresses':'',state.sync_note,state.sources?.join(' ')].filter(Boolean);
  $('progress').textContent=state.query?(state.running?(mode==='companies'&&state.queries===0?'Checking employer sites…':'Searching…'):state.note)+' '+stats.join(' · '):'';
  show('leads',!!leads.length);$('leadCount').textContent=leads.length+(mode==='jobs'?' individual listings to verify':' other routes · Not in batch');
  $('leadInfo').textContent=mode==='companies'?'These are not counted. Use a company form, or check the location and role before contacting the employer.':'Posting details could not be verified. Check these sources directly.';
@@ -143,6 +152,8 @@ function render(){
   if(row.size){const s=el('a',row.size+' employees · Source ↗');s.href=row.size_source;s.target='_blank';s.rel='noopener noreferrer';const line=el('p');line.append(s);info.append(line)}
   if(row.prior_company)info.append(el('p','New address at a previously contacted domain.'));
   if(row.proof)info.append(el('p',row.proof,'proof'));
+  if(row.source_verified_by)info.append(el('p','Evidence: '+row.source_verified_by,'proof'));
+  if(row.mail_dns)info.append(el('p',row.mail_dns==='mx'?'Domain has MX records · mailbox delivery not confirmed':row.mail_dns==='address'?'No MX record; domain has address record · delivery not confirmed':'DNS mail route not confirmed. Verify before sending.','proof'));
   if(mode==='jobs'&&!row.to)info.append(el('p','Use the listing to apply. No new recruitment address found.'));
   if(row.matched?.length)info.append(el('p','Matches: '+row.matched.join(', ')));
   if(row.missing?.length&&mode==='jobs')info.append(el('p','Not in profile: '+row.missing.join(', ')));
@@ -161,15 +172,15 @@ async function poll(initial=false){
 }
 function switchMode(m){
  mode=m;press('jobs',m==='jobs');press('companies',m==='companies');state={};render();
- $('scope').textContent=m==='jobs'?'Saudi Arabia · Riyadh first · No IT support or helpdesk':'Riyadh first, then Jeddah and Dammam · Smaller employers prioritized · A public email is not a vacancy.';show('when',m==='jobs');directLinks();
+ $('scope').textContent=m==='jobs'?'Saudi Arabia · Riyadh first · No IT support or helpdesk':'Riyadh first, then Jeddah and Dammam · Smaller employers prioritized · A public email is not a vacancy.';show('when',m==='jobs');show('routingOption',m==='companies');directLinks();
  poll(true);
 }
 $('jobs').onclick=()=>switchMode('jobs');$('companies').onclick=()=>switchMode('companies');
 $('goal').oninput=()=>{$('goal').value=$('goal').value.replace(/[٠-٩۰-۹]/g,c=>String(c.charCodeAt(0)%16)).replace(/\D/g,'')};
 $('searchForm').onsubmit=action(async()=>{
  if(Number($('goal').value)>500){alertMsg('Choose a target of 1 to 500.');return}
-
- state=await api('start',{query:$('query').value,mode,goal:Number($('goal').value)||null,profile,account:account.account||'',days:Number($('days').value||7),local:$('engine').value==='local',google:$('engine').value==='google'});render();poll()
+ // Search uses local contact history even if Gmail is disconnected; sending still requires a live connection.
+ state=await api('start',{query:$('query').value,mode,goal:Number($('goal').value)||null,profile,account:account.account||'',days:Number($('days').value||7),local:$('engine').value==='local',google:$('engine').value==='google',routing:mode==='companies'&&$('routing').checked,saver:$('quotaSaver').checked});render();poll()
 });
 $('stop').onclick=action(async()=>{await api('stop',{});$('progress').textContent='Stopping…'});
 $('editProfile').onclick=$('profile2').onclick=()=>{$('profile').value=profile;open('profileBox')};

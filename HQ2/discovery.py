@@ -5,6 +5,7 @@ from urllib.parse import urlsplit
 from fastapi import HTTPException
 from pydantic import BaseModel,Field
 import pilot,postings,research,contacts,gmail_hq as gmail,writing,ranking,employers
+import search_plan,partner_directory,time,bulk_search
 
 lock=threading.RLock()
 sessions={}
@@ -18,6 +19,8 @@ class Search(BaseModel):
     local:bool=False
     google:bool=False
     days:int=Field(default=7,ge=1,le=30)
+    routing:bool=False
+    saver:bool=True
 def queries(mode,query):
     if mode=="companies":return employers.queries(query)
     query=re.sub(r'\bengeneer\b','engineer',query,flags=re.I)
@@ -90,7 +93,7 @@ def verify(item,req,prior,r=None):
         if addr in prior:continue
         key=addr if req.mode=='companies' else '|'.join([company,role,loc]).casefold()
         rows.append(dict(context=r.get('level',''),scope=r.get('scope',''),key=key,company=company,role=role,location=loc,source=item['url'],posted=r['posted'],to=addr,
-                    days=req.days,evidence=evidence,matched=found,missing=missing,rank=rank,size=size.get('size',''),size_source=size.get('source',''))) 
+                    days=req.days,evidence=evidence,matched=found,missing=missing,rank=rank,size=size.get('size',''),size_source=size.get('source','')))
     return rows
 def path(mode):
     return gmail.LOCAL.parent/('career-'+mode+'.json')
@@ -133,6 +136,13 @@ def start(req,automatic=False):
                 cur={'email':gmail.session['email']}
             with contacts.db() as c:
                 prior={r[0] for r in c.execute('SELECT address FROM recipients WHERE account=?',(contacts.owner(cur),))}
+        if not req.account:
+            # Local single-account history is safe for filtering; send still requires live Gmail checks.
+            try:
+                with contacts.db() as c:
+                    owners=c.execute('SELECT DISTINCT account FROM recipients LIMIT 2').fetchall()
+                    if len(owners)==1:prior={r[0] for r in c.execute('SELECT address FROM recipients WHERE account=?',(owners[0][0],))}
+            except (OSError,contacts.sqlite3.Error):pass
         job=dict(rows=[],running=True,query=req.query,goal=req.goal,checked=0,stop=threading.Event(),note='Searching public pages…',
                  checked_sent=False,local_count=len(prior),sync_note='',excluded=0,leads=[],unreadable=0,unconfirmed=0,filtered=0,days=req.days,providers=[],queries=0)
         job['revision']=5
@@ -155,6 +165,36 @@ def stop():
 def run(req,job,prior):
     global active
     seen=set();keys=set(job.pop('previous',[]));failures=0;pool=ThreadPoolExecutor(max_workers=8)
+    search_pool=ThreadPoolExecutor(max_workers=2)
+    planner_pool=ThreadPoolExecutor(max_workers=2)
+    plan_future=planner_pool.submit(search_plan.plan,req.query,req.mode)
+    directory_future=planner_pool.submit(partner_directory.discover,req.query) if req.mode=='companies' and employers.uses_directory(req.query) else None
+    directory_added=False
+    local_failed=threading.Event()
+    prefetched={}; planned=False
+    job['search_seconds']=0.0;job['query_errors']=0
+    job_lookup_count=0
+    job_lookup_lock=threading.Lock()
+    def lookup(q):
+        nonlocal job_lookup_count
+        with job_lookup_lock:
+            job_lookup_count+=1;n=job_lookup_count
+        allow=not req.saver or (n<=20 and n%4==1)
+        t=time.monotonic();fallback=''
+        use_local=bool((req.google or req.local) and not local_failed.is_set())
+        try:
+            provider,items=research.search(q,12 if (req.goal or 20)<=20 else 20,req.mode=='jobs',google=req.google and use_local,local=req.local and use_local,days=req.days,prefer_tavily=allow,allow_tavily=allow,prefer_serper=n%4==2)
+        except ValueError:
+            if not use_local:raise
+            local_failed.set()
+            fallback='Local search unavailable; switched to web search.'
+            provider,items=research.search(q,12 if (req.goal or 20)<=20 else 20,req.mode=='jobs',days=req.days,prefer_tavily=allow,allow_tavily=allow,prefer_serper=n%4==2)
+        return provider,items,time.monotonic()-t,fallback
+    def refill(remaining):
+        for candidate in remaining:
+            if len(prefetched)>=2:break
+            if isinstance(candidate,str) and candidate not in prefetched:
+                prefetched[candidate]=search_pool.submit(lookup,candidate)
     saved_rows=job.pop('saved_rows',[])
     lead_keys=set()
     seeds,snapshots=employers.seeds(req.query,prior) if req.mode=='companies' else ([],[])
@@ -179,12 +219,21 @@ def run(req,job,prior):
                 job['sync_note']='Using local history only. '+exc.detail
             except (OSError,ValueError,KeyError,contacts.sqlite3.Error):
                 job['sync_note']='Recent Gmail history unavailable. Local matches only; live check required before sending.'
+        if req.mode=='companies':
+            note=bulk_search.run(req,job,prior,key,seeds,plan_future,directory_future,save,inspect,lock)
+            return
         terms=queries(req.mode,req.query)
         if req.mode=='jobs':terms=[q+' after:'+postings.cutoff(req.days) for q in terms]
         if req.mode=='companies':
             # Put the best CV/HR searches first and limit low-yield repeats for small requests.
             terms=terms[:4]+learn.order(terms[4:],key)
-            budget=min(len(terms),max(8,((req.goal or 20)+4)//5+5))
+            # Add broader discovery angles before exhausting narrow CV queries.
+            term=employers.subject(req.query) or 'software development'
+            city=employers.area(req.query) or 'Riyadh'
+            extra=[f'{term} companies {city} official website careers',f'{term} vendors {city} Saudi Arabia',f'{term} startups {city} hiring',f'{city} ERP implementation software partners careers',f'شركات تقنية في {city} التوظيف']
+            if employers.uses_directory(req.query):terms=terms[:3]+extra+terms[3:]
+            terms=list(dict.fromkeys(terms))
+            budget=min(len(terms),max(12,min(40,((req.goal or 20)+4)//5+9)))
             if len(terms)>budget:
                 terms=terms[:budget]
                 note='First search pass complete. No more matches in the pages checked.'
@@ -201,20 +250,33 @@ def run(req,job,prior):
             tasks_to_run.append(q)
         if req.mode=='companies' and batches:
             tasks_to_run.extend(batches[len(terms):])
-        for q in tasks_to_run:
+        refill(tasks_to_run)
+        for ix,q in enumerate(tasks_to_run):
             if job['stop'].is_set():break
+            if not planned and plan_future.done():
+                planned=True
+                proposed=plan_future.result()
+                existing={x.casefold() for x in tasks_to_run if isinstance(x,str)}
+                additions=[x+(' after:'+postings.cutoff(req.days) if req.mode=='jobs' else '') for x in proposed if x.casefold() not in existing]
+                if additions:
+                    tasks_to_run[ix+1:ix+1]=additions
+                    job['sources'].append('Local AI expanded the search plan.')
+            if directory_future and not directory_added and directory_future.done():
+                directory_added=True
+                websites=directory_future.result()
+                if websites:
+                    tasks_to_run[ix+1:ix+1]=[websites]
+                    job['sources'].append('Odoo Saudi partner directory (company websites only).')
             if failures>=5 and not isinstance(q,list):continue
             try:
                 if isinstance(q,list):
                     provider,items='Employer directory',q
                 else:
-                    if req.google:
-                        try:provider,items=research.search(q,24,req.mode=='jobs',google=True,days=req.days)
-                        except ValueError:
-                            req.google=False
-                            job['sources'].append('Google via SearXNG unavailable. Switched to web search.')
-                            provider,items=research.search(q,24,req.mode=='jobs',days=req.days)
-                    else:provider,items=research.search(q,24,req.mode=='jobs',local=req.local,days=req.days)
+                    future=prefetched.pop(q,None) or search_pool.submit(lookup,q)
+                    refill(tasks_to_run[ix+1:])
+                    provider,items,duration,fallback=future.result()
+                    job['search_seconds']+=round(duration,2)
+                    if fallback and fallback not in job['sources']:job['sources'].append(fallback)
                     job['queries']+=1
                 if provider not in job['providers']:job['providers'].append(provider)
                 if not isinstance(q,list):failures=0
@@ -222,15 +284,9 @@ def run(req,job,prior):
                 if isinstance(exc,research.NoMatches):
                     job['queries']+=1
                     continue
-                failures+=1
-                if req.local and not isinstance(exc,research.NoMatches):
-                    req.local=False;job['sources'].append('Local engine unavailable; using web search.')
-                elif failures>=3 and not seen:
-                    note='No usable search results. Check your internet connection or try another query later.'
-                    break
-                elif failures>=3 and req.mode=='companies':
-                    note='Web search stopped responding. Results include earlier searches and directory pages.'
-                    if not batches or all(batch[0]['url'] in seen for batch in batches):break
+                failures+=1;job['query_errors']+=1
+                if failures>=3:
+                    note='Web search stopped responding. Available employer pages will still be checked.'
                     failures=5
                 continue
             before=len(job['rows'])
@@ -238,6 +294,8 @@ def run(req,job,prior):
             task_hosts={}
             for item in items:
                 if item['url'] in seen:continue
+                if req.mode=='companies' and (employers.domain(item['url']) in keys or not employers.official(employers.domain(item['url']))):
+                    job['filtered']+=1;seen.add(item['url']);continue
                 if req.mode=='jobs' and postings.reject(item,req.days):
                     seen.add(item['url']);job['filtered']+=1
                     continue
@@ -245,7 +303,10 @@ def run(req,job,prior):
                 task_hosts[tasks[-1]]=employers.domain(item['url'])
             for task in as_completed(tasks):
                 if job['stop'].is_set():break
-                rows,outcome,candidate=task.result()
+                try:rows,outcome,candidate=task.result()
+                except Exception:
+                    job['unreadable']+=1
+                    continue
                 if req.account and gmail.status()['account']!=req.account:
                     job['stop'].set();job['sync_note']='Account changed. Start a new search.';break
                 rows=[r for r in rows if not r.get('to') or r['to'] not in prior]
@@ -277,6 +338,7 @@ def run(req,job,prior):
                         if req.mode=='companies':job['leads']=[x for x in job['leads'] if x['host']!=r['key']]
                     job['rows'].sort(key=lambda r:(-r['rank'],bool(r.get('manual')),r.get('company','')))
                     if req.mode=='companies':job['leads'].sort(key=lambda x:-employers.lead_score(x))
+            if failures<5:refill(tasks_to_run[ix+1:])
             if req.mode=='companies':learn.record(key,q,len(tasks),len(job['rows'])-before)
             with lock:
                 if not job.get('automatic'):save(req.mode,job)
@@ -293,6 +355,8 @@ def run(req,job,prior):
     except Exception:note='Search interrupted. Verified results already found were kept.'
     finally:
         pool.shutdown(wait=False,cancel_futures=True)
+        search_pool.shutdown(wait=False,cancel_futures=True)
+        planner_pool.shutdown(wait=False,cancel_futures=True)
         with lock:
             if job.get('automatic'):
                 matches=len(job['rows'])

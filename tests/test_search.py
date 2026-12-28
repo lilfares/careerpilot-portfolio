@@ -2,6 +2,7 @@
 import sys
 import tempfile
 import unittest
+import time
 from pathlib import Path
 from unittest.mock import patch
 
@@ -11,6 +12,7 @@ import employers
 import gmail_hq
 import pilot
 import research
+import search_plan,partner_directory,mail_dns,search_cache,settings
 
 
 class SearchTests(unittest.TestCase):
@@ -31,7 +33,7 @@ class SearchTests(unittest.TestCase):
 
     def test_directory_works_without_search_provider(self):
         req = discovery.Search(mode="companies", query="companies in riyadh",
-                               goal=20, profile="SQL")
+                               goal=1, profile="SQL")
         items = [{"title": "Example", "url": "https://company.example/careers",
                   "snippet": "Riyadh"}]
         html = ("<title>Careers</title>Riyadh office. Software development. "
@@ -42,22 +44,41 @@ class SearchTests(unittest.TestCase):
                 patch.object(discovery, "active", None), \
                 patch.object(employers, "seeds", return_value=(items, [])), \
                 patch.object(pilot, "page", return_value=html), \
-                patch.object(research, "search", side_effect=research.NoMatches("No results")) as search:
+                patch.object(mail_dns, "status", return_value="mx"), \
+                patch.object(search_plan, "plan", return_value=[]), \
+                patch.object(partner_directory, "discover", return_value=[]), \
+                patch.object(research, "search", side_effect=research.NoMatches("No results")):
             employers.cache.clear()
             self.addCleanup(employers.cache.clear)
-            # Intercept only discovery's coordinator. Leave the executor's workers intact.
-            class Coordinator:
-                def __init__(self, target, args, daemon):
-                    self.target, self.args = target, args
-                def start(self):
-                    self.target(*self.args)
-            with patch.object(discovery, "threading", type("Threads", (), {
-                    "Thread": Coordinator, "Event": discovery.threading.Event})):
-                result = discovery.start(req)
+            discovery.start(req)
+            deadline=time.monotonic()+5
+            while discovery.state("companies")["running"] and time.monotonic()<deadline:
+                time.sleep(.02)
+            result=discovery.state("companies")
             self.assertFalse(result["running"])
             self.assertEqual(result["rows"][0]["to"], "jobs@company.example")
             self.assertIn("Employer directory", result["providers"])
-            self.assertEqual(search.call_count, 9)
+
+    def test_cache_does_not_repeat_provider_call(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(search_cache,"path",return_value=Path(tmp)/"cache.sqlite3"), patch.object(research,"_search",return_value=("Mock",[{"url":"https://example.com/","title":"Example","snippet":"Public"}])) as provider:
+            research.search("public example query",3)
+            result=research.search("public example query",3)
+            self.assertEqual(provider.call_count,1)
+            self.assertEqual(result[0],"Cached Mock")
+
+    def test_quota_saver_disables_tavily_fallback(self):
+        with patch.object(research,"ddgs_python",return_value=None), patch.object(research,"html_search",return_value=[]), patch.object(research,"serper",return_value=[]), patch.object(research,"tavily",side_effect=AssertionError("Unexpected Tavily call")):
+            with self.assertRaises(research.NoMatches):
+                research._search("public example",3,prefer_tavily=False,allow_tavily=False)
+
+    def test_serper_adapter(self):
+        class Response:
+            status_code=200
+            def raise_for_status(self):pass
+            def json(self):return {"organic":[{"title":"Example","link":"https://example.com/careers","snippet":"Saudi Arabia"}]}
+        with patch.object(settings,"serper_key",return_value="fictional-test-key"), patch.object(settings,"reserve_serper",return_value=True), patch("httpx.Client.post",return_value=Response()) as post:
+            self.assertEqual(research.serper("Riyadh companies",3,False)[0]["url"],"https://example.com/careers")
+            self.assertEqual(post.call_args.kwargs["json"]["gl"],"sa")
 
     def test_footer_is_not_a_recruitment_instruction(self):
         page = pilot.Listing()

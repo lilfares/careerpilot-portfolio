@@ -195,7 +195,7 @@ def recent_index(current):
     try:
         cursor='';pages=0
         while True:
-            params={'labelIds':['SENT'],'q':'after:'+str(max(0,since-86400)),'maxResults':100,
+            params={'labelIds':['SENT'],'q':'after:'+str(max(0,since-600)),'maxResults':100,
                     'fields':'messages(id),nextPageToken'}
             if cursor:params['pageToken']=cursor
             reply=gmail.call(current['access'],'messages',params=params)

@@ -76,3 +76,102 @@ def complete(messages):
 def test():
     complete([{'role':'user','content':'Reply with OK.'}])
     return {'ok':True}
+
+# Separate optional search credential; never conflate it with the writing model API.
+class SearchKey(BaseModel):
+    key:str=Field(max_length=2048)
+def search_path():return gmail.LOCAL.with_name('career-search.dpapi')
+def search_key():
+    with lock:
+        if not search_path().is_file():return ''
+        try:return json.loads(gmail.protected(search_path().read_bytes(),True)).get('key','')
+        except (OSError,ValueError,HTTPException):return ''
+def search_usage():
+    from datetime import datetime,timezone
+    p=search_path().with_name('career-search-usage.json')
+    month=datetime.now(timezone.utc).strftime('%Y-%m')
+    try:
+        info=json.loads(p.read_text(encoding='utf8'))
+        count=int(info.get('used',0)) if info.get('month')==month else 0
+    except (OSError,ValueError,TypeError):count=0
+    return p,month,max(0,count)
+def reserve_search():
+    # Cap this app at 900 basic requests per UTC month. Use a free-only Tavily account.
+    with lock:
+        p,month,count=search_usage()
+        if count>=900:return False
+        try:
+            p.parent.mkdir(parents=True,exist_ok=True)
+            tmp=p.with_suffix('.tmp');tmp.write_text(json.dumps({'month':month,'used':count+1}),encoding='utf8');tmp.replace(p)
+            return True
+        except OSError:return False
+@router.get('/search')
+def search_status():
+    with lock:
+        return {'configured':bool(search_key()),'used':search_usage()[2],'limit':900}
+@router.post('/search')
+def save_search(req:SearchKey):
+    key=req.key.strip()
+    if not re.fullmatch(r'tvly-[A-Za-z0-9_-]{8,2040}',key):raise HTTPException(400,'Enter a Tavily API key.')
+    with lock:
+        p=search_path();p.parent.mkdir(parents=True,exist_ok=True)
+        tmp=p.with_suffix('.tmp');tmp.write_bytes(gmail.protected(json.dumps({'key':key}).encode()));tmp.replace(p)
+        import research
+        research._tavily_blocked_until=0.0
+        return search_status()
+@router.post('/search/remove')
+def remove_search():
+    with lock:search_path().unlink(missing_ok=True)
+    return search_status()
+@router.post('/search/test')
+def test_search():
+    import research
+    if not search_key():raise HTTPException(409,'Save a Tavily key first.')
+    rows=research.tavily('Saudi Arabia information technology companies',3,False)
+    if not rows:raise HTTPException(502,'Tavily did not return results. Check the key or quota. Other search sources still work.')
+    return {'ok':True,**search_status()}
+
+# Optional second search provider: Serper's initial free credit balance is not a monthly allowance.
+def serper_path():return gmail.LOCAL.with_name('career-serper.dpapi')
+def serper_key():
+    with lock:
+        if not serper_path().is_file():return ''
+        try:return json.loads(gmail.protected(serper_path().read_bytes(),True)).get('key','')
+        except (OSError,ValueError,HTTPException):return ''
+def serper_usage():
+    p=serper_path().with_name('career-serper-usage.json')
+    try:used=int(json.loads(p.read_text(encoding='utf8')).get('used',0))
+    except (OSError,ValueError,TypeError):used=0
+    return p,max(0,used)
+def reserve_serper():
+    with lock:
+        p,used=serper_usage()
+        if used>=2400:return False
+        try:
+            p.parent.mkdir(parents=True,exist_ok=True)
+            tmp=p.with_suffix('.tmp');tmp.write_text(json.dumps({'used':used+1}),encoding='utf8');tmp.replace(p)
+            return True
+        except OSError:return False
+@router.get('/serper')
+def serper_status():
+    return {'configured':bool(serper_key()),'used':serper_usage()[1],'limit':2400}
+@router.post('/serper')
+def save_serper(req:SearchKey):
+    key=req.key.strip()
+    if not re.fullmatch(r'[A-Za-z0-9_-]{12,2048}',key):raise HTTPException(400,'Enter a valid Serper API key.')
+    with lock:
+        p=serper_path();p.parent.mkdir(parents=True,exist_ok=True)
+        tmp=p.with_suffix('.tmp');tmp.write_bytes(gmail.protected(json.dumps({'key':key}).encode()));tmp.replace(p)
+        import research
+        research._serper_blocked_until=0.0
+        return serper_status()
+@router.post('/serper/remove')
+def remove_serper():
+    with lock:serper_path().unlink(missing_ok=True)
+    return serper_status()
+@router.post('/serper/test')
+def test_serper():
+    import research
+    if not serper_key():raise HTTPException(409,'Save a Serper key first.')
+    if not research.serper('Saudi Arabia information technology companies',3,False):raise HTTPException(502,'Serper did not return results. Check your key and balance.')
+    return {'ok':True,**serper_status()}

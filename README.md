@@ -2,7 +2,7 @@
 
 **Local-first job-search and application workflow for Windows.** Built with AI-assisted development to reduce the time spent researching suitable employers, checking previous outreach, composing relevant applications, and following up.
 
-This is a standalone portfolio version of the 27 December 2026 desktop build, including the quick-search update. It does not include the developer's Gmail account, contacts database, CV, keys, tokens, or previous private repository history. This is a prototype, not a production hiring platform.
+This is a standalone portfolio version of the 27 December 2026 desktop build, including the December 28 bulk-search and quota-saving updates. It does not include the developer's Gmail account, contacts database, CV, keys, tokens, or previous private repository history. This is a prototype, not a production hiring platform.
 
 ## Get started (Windows)
 
@@ -65,7 +65,7 @@ You can search without Gmail. Connect and scan Sent before sending; without that
 ## Main workflow
 
 - Search for relevant jobs and employer career pages, prioritizing smaller Saudi employers and Riyadh, Jeddah and Dammam. Search is evidence-driven: it checks candidate pages and excludes unsuitable or unconfirmed addresses where possible. Results may be fewer than the requested target.
-- A broad query such as **companies in Riyadh** starts with the public employer directory and defaults to software and IT. For a target of 20, the first pass uses up to nine web queries in addition to the directory. The portfolio contains public site links, not prefilled email addresses. It checks each site for recruitment instructions.
+- A broad company search explores multiple sectors, official company pages, and a bounded sample of the Saudi Odoo partner directory. It uses a target-driven queue; source results are inspected concurrently and duplicate domains are filtered. A requested result count is a goal, not a guarantee.
 - For jobs, the app filters search result pages, checks posting dates and flags missing evidence. A published employer address is not a confirmed opening.
 - Add an accurate profile or use local CV analysis (text-based PDF, DOCX or TXT) and rank by role and skills.
 - Import Gmail Sent recipient headers and maintain the local SQLite contact history; avoid sending to an already-contacted address.
@@ -74,6 +74,19 @@ You can search without Gmail. Connect and scan Sent before sending; without that
 - Review follow-up signals (potential interviews, assessments, recruiter responses and delivery failures). Optional weekly search and follow-up checks run while the app is open.
 
 Search requires internet access for public results; AI can remain local. The optional SearXNG launcher in HQ2 is for people who already have Docker Desktop; it is not required for normal setup. Search engines can rate-limit or return incomplete results. Never assume that a published address is deliverable or that a company is hiring.
+
+## Search providers and credit usage
+
+The dashboard separates published recruitment contacts from **general corporate inboxes for individual review** and official application forms. General inboxes are not bulk-selected; do not treat them as HR inboxes. DNS/MX validation rejects known unusable mail routes, but cannot prove a mailbox exists or that a message will be delivered.
+
+- Enable **Save search API credits** (the default). The search uses free DDGS/DuckDuckGo plus the employer directory, and optional SearXNG or Serper. Tavily is used selectively, at most 6–25 reserved attempts per employer-search run, depending on the target. Disable this checkbox if you prefer API-first searches and accept higher use of your own quota.
+- Search candidate URLs and short snippets are cached locally for 24 hours (one hour for jobs); source and eligibility checks still run. A repeated query can reuse its cached candidates without spending API credits.
+- **Tavily**: [free account](https://app.tavily.com/) offers 1,000 monthly credits as of December 28, 2026. Add your own key in Settings; this app uses basic searches and caps its local monthly reservations at 900. The cap does not account for other apps using the same key.
+- **Serper**: [initial 2,500 free queries](https://serper.dev/) without a card, not a recurring allowance. Add your own key in Settings. Local use is capped at 2,400 requests; the adapter has offline mocked tests but needs a real key for a live connection test.
+- Neither provider is necessary for the local app. Provider limits and terms can change. Never put API keys into source control. Keys are encrypted using Windows DPAPI and stored outside the repository.
+- An empty search result does not prove there are no suitable jobs. Review separate application links and page evidence.
+
+The Google OAuth and Gmail client use the operating system's trusted certificate store on Windows; certificate verification is not disabled.
 
 ## Technical overview
 

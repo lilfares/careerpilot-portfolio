@@ -18,10 +18,10 @@ def explicit(left):
     return DIRECT.search(left)
 def match(name,left,career,link=False):
     if BLOCK.search(name):return None
-    dedicated=CHANNEL.fullmatch(name)
+    dedicated=CHANNEL.fullmatch(name) or re.fullmatch(r'(?:hrd?|hrteam|recruitment|recruiting|careers?|jobs?|talentacquisition|talent|cv)(?:ksa|saudi|sa|team|dept|department)?',name,re.I)
     action=explicit(left)
     if dedicated and (action or LABEL.search(left) or career and link or career and re.search(r'\bapply (?:through|via) [^@]{1,40} or e-?mail\s*[:( ]*$',left,re.I)):return 0
-    if name in GENERAL and action:return 1
+    if action:return 1  # A work address explicitly published for CV submission is a valid channel.
     if name in GENERAL:return 2
     return None
 
