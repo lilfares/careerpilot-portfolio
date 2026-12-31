@@ -60,6 +60,27 @@ For an optional free-tier API test, create a [Groq API key](https://console.groq
 4. Scan Sent history to populate the local deduplication database, then later run incremental scans for new recipients.
 5. Test with your own address before sending real applications. Review each draft and its intended recipient, then approve the batch in the dashboard. A Gmail send receipt indicates provider acceptance, not proof of delivery or reading.
 
+### Import and export contacts (CSV)
+
+Open **Send applications** in the dashboard.
+
+- **Export all Sent CSV** refreshes Gmail Sent (the first scan may take time), then downloads a UTF-8 CSV with the columns `email,company`, one row per distinct recipient. The export includes mail sent using Gmail itself, not just CareerPilot. Employer names captured from imported contacts, new applications, or organization-like Gmail recipient labels are retained. Use **Rescan all** to backfill labels from older headers. If no name can be established, the domain is a transparent fallback (personal-email domains are left blank); the app does not invent employer identities.
+- **Import contacts CSV** accepts UTF-8 CSVs, including Excel's CSV UTF-8 format and Arabic/English column labels. The required column is `Email` (also `To`, `Recipient` or `Address`); `Company`, `Role`, `Location`, `Evidence` and `Source URL` are optional. The dashboard refreshes the Sent index when needed; imported contacts are stored separately, and invalid, repeated and already-contacted addresses are skipped, and never marks an import as sent.
+- Import up to 20,000 rows (2 MB). Select a number from 1–50, click **Add next contacts**, and review the batch. Remaining contacts stay saved locally for later batches. All imported contacts require human review; a general address is not a verified vacancy. Attach your CV, prepare drafts, check Sent and approve before sending. Gmail's actual limits still apply.
+- The CSV data and Gmail connection remain local, per connected account, and are never uploaded to GitHub. The export contains no message bodies or authentication tokens.
+
+Example CSV:
+
+```csv
+Email,Company,Role,Location
+careers@example.org,Example Company,General inquiry,Riyadh
+jobs@example.net,Another Example,Junior Systems Analyst,Riyadh
+```
+
+### One-click Windows update
+
+If you are already running CareerPilot, close its server window. Download the updated [source ZIP](https://github.com/lilfares/careerpilot-portfolio/archive/refs/heads/main.zip), extract it, and copy the new `Update-CareerPilot.cmd` into your existing CareerPilot folder beside `Start-CareerPilot.cmd`. Double-click the updater. It downloads the latest repository archive, checks required files, backs up the previous project, updates the code and launches CareerPilot. It does not overwrite Gmail credentials, the local contacts database, or your configured model file. No Git command is required. For a completely new installation, extract the ZIP and double-click `Start-CareerPilot.cmd` instead. Keep the backup if you have customized the code.
+
 You can search without Gmail. Connect and scan Sent before sending; without that scan, previous recipients are not excluded. Google's API verification, testing limits and user consent requirements apply.
 
 ## Main workflow

@@ -2,7 +2,8 @@
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import closing,contextmanager
 from email.utils import getaddresses
-import sqlite3,threading,time
+from email.header import decode_header,make_header
+import re,sqlite3,threading,time
 from fastapi import HTTPException
 import gmail_hq as gmail
 
@@ -27,6 +28,14 @@ def db():
                 account TEXT PRIMARY KEY, checkpoint INTEGER NOT NULL DEFAULT 0,
                 started INTEGER NOT NULL DEFAULT 0, cursor TEXT, scanned INTEGER DEFAULT 0,
                 added INTEGER DEFAULT 0, cutoff INTEGER DEFAULT 0, completed INTEGER DEFAULT 0)''')
+        conn.execute('''CREATE TABLE IF NOT EXISTS contact_companies(
+                account TEXT NOT NULL,address TEXT NOT NULL,company TEXT NOT NULL,
+                PRIMARY KEY(account,address))''')
+        conn.execute('''CREATE TABLE IF NOT EXISTS csv_leads(
+                account TEXT NOT NULL,address TEXT NOT NULL,company TEXT NOT NULL,
+                role TEXT NOT NULL,evidence TEXT NOT NULL,source TEXT NOT NULL,
+                location TEXT NOT NULL, imported_at TEXT DEFAULT CURRENT_TIMESTAMP,
+                PRIMARY KEY(account,address))''')
         yield conn
 def owner(current):return current['email'].strip().casefold()
 def status(current):
@@ -67,16 +76,14 @@ def scan_page(current,full=False):
         nxt=result.get('nextPageToken','')
         if nxt and nxt==cursor:raise HTTPException(502,'Gmail returned the same page twice. Try again later.')
         def read(mid):
-            try:return headers(current['access'],mid)
+            try:return named_headers(current['access'],mid)
             except HTTPException as exc:
-                if exc.status_code==404:return set()
+                if exc.status_code==404:return {}
                 raise
         with ThreadPoolExecutor(max_workers=4) as pool:
-            addresses=set().union(*pool.map(read,mids))
+            addresses=combine_names(pool.map(read,mids))
         with db() as c:
-            before=c.total_changes
-            c.executemany('INSERT OR IGNORE INTO recipients(account,address,origin) VALUES(?,?,?)',[(key,a,'gmail-sent') for a in addresses])
-            added=c.total_changes-before
+            added=save_recipients(c,key,addresses,'gmail-sent')
             c.execute('UPDATE sent_scan SET scanned=scanned+?,added=added+?,cursor=? WHERE account=?',(len(mids),added,nxt,key))
             if not nxt:
                 c.execute('UPDATE sent_scan SET checkpoint=?,started=0,completed=? WHERE account=?',(started,int(time.time()),key))
@@ -88,19 +95,58 @@ def scan_page(current,full=False):
 def has(current,addr):
     with db() as c:
         return bool(c.execute('SELECT 1 FROM recipients WHERE account=? AND address=?',(owner(current),addr.strip().casefold())).fetchone())
+def save_recipients(c,key,addresses,origin):
+    before=c.total_changes
+    c.executemany('INSERT OR IGNORE INTO recipients(account,address,origin) VALUES(?,?,?)',
+                   [(key,a.strip().casefold(),origin) for a in addresses])
+    added=c.total_changes-before
+    if isinstance(addresses,dict):
+        c.executemany('INSERT OR IGNORE INTO contact_companies VALUES(?,?,?)',
+                      [(key,a,name) for a,name in addresses.items() if name])
+    return added
+
 def record(current,addresses,origin):
     with db() as c:
-        c.executemany('INSERT OR IGNORE INTO recipients(account,address,origin) VALUES(?,?,?)',
-                       [(owner(current),a.strip().casefold(),origin) for a in addresses])
-def headers(access,ident):
+        save_recipients(c,owner(current),addresses,origin)
+
+def combine_names(mappings):
+    result={}
+    for mapping in mappings:
+        for address,name in mapping.items():
+            if not result.get(address):result[address]=name
+    return result
+
+def employer_label(name,address):
+    """Only preserve organization-like recipient labels, not presumed personal names."""
+    try:name=str(make_header(decode_header(name)))
+    except (ValueError,LookupError):pass
+    name=re.sub(r'[\x00-\x1f\x7f]+',' ',name).strip()[:150]
+    company_words=r'\b(?:company|group|corporation|corp|limited|ltd|llc|inc|establishment|solutions|technologies|systems|university|hospital|foundation)\b|شركة|مؤسسة|مجموعة|جامعة|مستشفى'
+    if name and re.search(company_words,name,re.I):return name
+    # A display label that includes the domain's distinctive stem is useful;
+    # generic labels ("HR", "Recruitment") and personal/free-mail domains are not.
+    domain=address.rsplit('@',1)[-1].split('.')[0]
+    stem=re.sub(r'[^a-z0-9]','',domain.casefold())
+    simple=re.sub(r'[^a-z0-9]','',name.casefold())
+    if len(stem)>=4 and stem not in {'gmail','googlemail','outlook','hotmail','yahoo','icloud','proton','protonmail','aol','mail','live'} and stem in simple:
+        return name
+    return ''
+
+def named_headers(access,ident):
     if not gmail.ID.fullmatch(ident):raise HTTPException(502,'Invalid Gmail message ID.')
     data=gmail.call(access,'messages/'+ident,params={'format':'metadata','metadataHeaders':['To','Cc','Bcc'],'fields':'payload(headers)'})
     values=[h['value'] for h in data.get('payload',{}).get('headers',[]) if h.get('name','').lower() in ('to','cc','bcc')]
-    result=set()
-    for _,raw in getaddresses(values):
-        try:result.add(gmail.address(raw).casefold())
+    result={}
+    for name,raw in getaddresses(values):
+        try:
+            address=gmail.address(raw).casefold()
+            if not result.get(address):result[address]=employer_label(name,address)
         except HTTPException:pass
     return result
+
+def headers(access,ident):
+    return set(named_headers(access,ident))
+
 def import_page(current):
     if not sync_lock.acquire(False):raise HTTPException(409,'The Sent import is already running.')
     try:
@@ -115,18 +161,21 @@ def import_page(current):
         cursor=result.get('nextPageToken','')
         if cursor and row and cursor==row[0]:raise HTTPException(502,'Gmail returned the same page twice. Try again later.')
         with ThreadPoolExecutor(max_workers=3) as pool:
-            addresses=set().union(*pool.map(lambda ident:headers(current['access'],ident),mids))
+            addresses=combine_names(pool.map(lambda ident:named_headers(current['access'],ident),mids))
         with db() as c:
-            c.executemany('INSERT OR IGNORE INTO recipients(account,address,origin) VALUES(?,?,?)',[(key,a,'gmail-sent') for a in addresses])
+            save_recipients(c,key,addresses,'gmail-sent')
             c.execute('INSERT OR REPLACE INTO imports VALUES(?,?,?,?)',(key,cursor,(row[1] if row else 0)+len(mids),int(not cursor)))
         return status(current)
     finally:sync_lock.release()
 
-def accepted(current,addr,result):
+def accepted(current,addr,result,company=''):
     with db() as c:
         c.execute('INSERT OR IGNORE INTO recipients(account,address,origin) VALUES(?,?,?)',(owner(current),addr.casefold(),'hq-send'))
         c.execute('INSERT OR IGNORE INTO applications(account,address,mid,thread) VALUES(?,?,?,?)',
                   (owner(current),addr.casefold(),result['id'],result.get('threadId','')))
+        if company.strip():
+            c.execute('INSERT OR IGNORE INTO contact_companies(account,address,company) VALUES(?,?,?)',
+                      (owner(current),addr.casefold(),company.strip()))
 def applications(current):
     with db() as c:
         return [dict(zip(('to','when','status','mid','thread'),x)) for x in c.execute(
@@ -201,7 +250,7 @@ def recent_index(current):
             reply=gmail.call(current['access'],'messages',params=params)
             mids=[m['id'] for m in reply.get('messages',[])]
             with ThreadPoolExecutor(max_workers=4) as pool:
-                addresses=set().union(*pool.map(lambda mid:headers(current['access'],mid),mids))
+                addresses=combine_names(pool.map(lambda mid:named_headers(current['access'],mid),mids))
             if gmail.status()['account']!=current['session_id']:raise HTTPException(409,'Gmail account changed.')
             record(current,addresses,'gmail-sent')
             nxt=reply.get('nextPageToken','')

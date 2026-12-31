@@ -32,6 +32,7 @@
 </section>
 <section id="sendPane" hidden>
 <div class="bar"><h1>Applications</h1><button class="link" id="history">Application history</button></div>
+<div class="actions csvActions"><button class="line" id="importCsv">Import contacts CSV</button><button class="line" id="exportCsv">Export all Sent CSV</button></div>
 <p id="batchNote" role="status"></p>
 <div id="composer">
 <div class="bar fields"><label class="stretch">CV attachment <input type="file" id="cv" accept=".pdf,.docx,.txt"></label>
@@ -58,10 +59,22 @@
 <button id="reconnect" class="primary" hidden>Reconnect Gmail</button>
 <div id="connectPanel"><p>One-time setup: enable the Gmail API and create a Desktop app OAuth client in <a href="https://console.cloud.google.com/apis/credentials" rel="noopener noreferrer" target="_blank">Google Cloud ↗</a>. If the project is in Testing, add your Gmail as a test user. Choose the downloaded JSON here, not a password.</p><label>Google Desktop OAuth client JSON<input type="file" id="oauth" accept=".json"></label>
 <button id="connect" class="primary">Sign in with Google</button></div>
-<div id="connected" hidden><p id="stats"></p><p>Sent scans save addresses only. Follow-ups keep encrypted alert details and short excerpts locally, not full message bodies.</p>
-<div class="actions"><button id="sync" class="primary">Scan all Sent</button><button id="full" class="line" hidden>Rescan all</button><button id="pause" class="line" hidden>Pause</button></div>
+<div id="connected" hidden><p id="stats"></p><p>Sent scans save recipient addresses locally. CareerPilot also remembers employer names from your applications and imports. Follow-ups keep encrypted alert details and short excerpts, not full message bodies.</p>
+<div class="actions"><button id="sync" class="primary">Scan all Sent</button><button id="full" class="line" hidden>Rescan all</button><button id="pause" class="line" hidden>Pause</button><button id="mailExportCsv" class="line">Export all Sent CSV</button></div>
 <div class="actions"><button class="link" id="switchGmail">Switch account</button><button class="link" id="disconnect">Disconnect</button></div></div>
 <div class="end"><button class="line close">Close</button></div></dialog>
+<dialog id="csvBox"><h2>Import employer contacts</h2>
+<p>Upload a UTF-8 CSV containing Email and Company columns (company is optional). Additional Role, Location, Evidence and Source URL columns are supported. Previously contacted and duplicate addresses are skipped. Imported contacts are not verified vacancies, and nothing is sent automatically.</p>
+<label>CSV file<input type="file" id="csvFile" accept=".csv,text/csv"></label>
+<div class="actions csvActions"><button class="primary" id="csvUpload">Import CSV</button></div>
+<p id="csvSummary" role="status" aria-live="polite"></p>
+<hr><h3>Imported contacts waiting for review</h3>
+<p id="csvRemaining"></p>
+<div class="actions csvActions"><label for="csvCount">Number to add to this batch<input id="csvCount" type="number" min="1" max="50" value="50" step="1"></label><button class="primary" id="csvAdd">Add next contacts</button></div>
+<p>Up to 50 per batch. Review the drafts, check Gmail Sent, and confirm before sending. Remaining contacts stay saved for the next batch.</p>
+<div id="csvRows"></div>
+<div class="bar"><button id="csvPrev" class="line">Previous</button><span id="csvPage"></span><button id="csvNext" class="line">Next</button></div>
+<div class="end"><button class="line close">Close</button><button class="primary" id="csvReview">Review batch</button></div></dialog>
 <dialog id="confirmBox"><h2>Confirm sending</h2><p id="summary"></p><div class="bar"><button class="line close">Edit drafts</button><button class="primary" id="approve"></button></div><div id="finalList"></div></dialog>
 <dialog id="historyBox"><h2>Application history</h2><p>Gmail acceptance does not prove delivery. For incoming mail, use Follow-ups.</p><div id="log"></div><div class="bar"><button class="line close">Close</button><button id="responses" class="primary">Check responses</button></div></dialog>
 <dialog id="settingsBox"><h2>Settings</h2>

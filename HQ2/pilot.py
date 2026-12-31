@@ -7,9 +7,11 @@ from concurrent.futures import ThreadPoolExecutor
 from html.parser import HTMLParser
 from urllib.parse import urlsplit,quote,unquote,parse_qsl,urlencode
 from fastapi import APIRouter,HTTPException
+from fastapi.responses import Response
 from pydantic import BaseModel,Field
 import research,gmail_hq as gmail
 import contacts as history
+import csv_contacts
 from upload_data import Upload,unpack
 
 router=APIRouter(prefix='/api/pilot')
@@ -283,7 +285,7 @@ def preview(req:Review):
     blobs=[unpack(x) for x in req.files]
     if any(n.rsplit('.',1)[-1].lower() not in ('pdf','docx','txt') for n,_,_ in blobs):raise HTTPException(400,'Choose a PDF, DOCX or TXT CV.')
     if sum(len(raw) for _,raw,_ in blobs)>5000000:raise HTTPException(400,'Attachments must total 5 MB or less.')
-    previous=[];ready=[];details=[];feedback={}
+    previous=[];ready=[];details=[];feedback={};companies={}
     import writing
     for row in req.drafts:
         addr=gmail.address(row.to)
@@ -291,11 +293,12 @@ def preview(req:Review):
             previous.append(addr)
             continue
         ready.append((addr,gmail.compose(current,addr,row.subject,row.body,'')))
+        companies[addr]=row.company
         if row.matched:
             feedback[addr]=(row.role,row.matched,writing.skills(row.body))
         details.append({**row.model_dump(),'to':addr,'subject':row.subject.strip()})
     result={'email':current['email'],'drafts':details,'previous':previous,'files':[{'name':n,'size':len(b)} for n,b,_ in blobs]}
-    if ready:return gmail.issue(current,'applications',(ready,blobs,feedback),result)
+    if ready:return gmail.issue(current,'applications',(ready,blobs,feedback,companies),result)
     return result
 
 class Approval(BaseModel):
@@ -317,6 +320,26 @@ def contact_status(req:ContactAccount):
 @router.post('/import')
 def import_sent(req:ContactAccount):
     return history.import_page(gmail.account(req.account))
+
+class CsvImport(ContactAccount):
+    text:str=Field(min_length=1,max_length=2000000)
+
+@router.post('/csv/import')
+def import_csv(req:CsvImport):
+    return csv_contacts.import_file(gmail.account(req.account),req.text)
+
+@router.post('/csv/leads')
+def csv_leads(req:ContactAccount):
+    return csv_contacts.leads(gmail.account(req.account))
+
+@router.post('/csv/export')
+def csv_export(req:ContactAccount):
+    current=gmail.account(req.account)
+    if not history.status(current)['done'] or history.scan_status(current)['running']:
+        raise HTTPException(409,'Finish the Gmail Sent scan before exporting.')
+    content=csv_contacts.export_sent(current)
+    return Response(content,media_type='text/csv; charset=utf-8',
+                    headers={'Content-Disposition':'attachment; filename="CareerPilot_Sent_Contacts.csv"'})
 
 @router.post('/history')
 def applications(req:ContactAccount):

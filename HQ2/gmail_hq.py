@@ -366,6 +366,7 @@ def execute(current,ticket,kind_required=None,check=None):
         sent=[]
         recipients,blobs=payload[:2]
         feedback=payload[2] if kind=='applications' else {}
+        companies=payload[3] if kind=='applications' and len(payload)>3 else {}
         for addr,(draft,meta) in recipients:
             try:
                 current=account(current['session_id'])
@@ -384,7 +385,7 @@ def execute(current,ticket,kind_required=None,check=None):
             try:
                 import contacts
                 if kind=='applications':
-                    contacts.accepted(current,addr,result)
+                    contacts.accepted(current,addr,result,companies.get(addr,''))
                     if addr in feedback:contacts.learn(current,*feedback[addr])
             except (OSError,contacts.sqlite3.Error):
                 return {'kind':kind,'count':len(sent),'sent':sent,'failed':addr,'error':'Gmail accepted this message but the local contact log failed. Check Sent before retrying.'}

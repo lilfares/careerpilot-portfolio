@@ -60,7 +60,7 @@ function reset(){
  $('queue').replaceChildren(...[...queue.values()].map(row=>{
   const d=el('div');d.append(el('strong',row.company),el('p',row.to+' · '+row.role+(row.pending?' · Gmail check pending':'')),button('Remove',()=>{queue.delete(row.to);reset();render()}));return d;
  }));
- $('batchNote').textContent=queue.size?queue.size+' selected · Up to 50 separate emails per batch.':'Select recruitment addresses in Find opportunities to prepare a batch.';
+ $('batchNote').textContent=queue.size?queue.size+' selected · Up to 50 separate emails per batch.':'Select recruitment addresses in Find opportunities or import a contacts CSV.';
  $('draft').disabled=!queue.size;
 }
 function tab(name){
@@ -187,10 +187,11 @@ $('editProfile').onclick=$('profile2').onclick=()=>{$('profile').value=profile;o
 $('profileForm').onsubmit=e=>{e.preventDefault();profile=$('profile').value.trim();localStorage.setItem('careerProfile',profile);$('profileBox').close();reset();if(state.query)alertMsg('Profile saved. Search again to update the skill matches.')};
 for(const b of document.querySelectorAll('.close'))b.onclick=()=>b.closest('dialog').close();
 let scanning=false,paused=false;
+let csvRows=[],csvPage=0;
 function showAccount(a){
  const changed=a.account!==account.account;
  account=a;$('mail').textContent=a.email||'Connect Gmail';
- if(changed){queue.clear();reset();window.dispatchEvent(new Event('mail-changed'))}
+ if(changed){queue.clear();csvRows=[];csvPage=0;reset();window.dispatchEvent(new Event('mail-changed'))}
  $('connection').textContent=a.error||(a.pending?'Finish signing in with Google.':a.email||'Connect with your Google account.');
  show('connected',!!a.email&&!a.pending);show('connectPanel',!a.email&&!a.pending&&!a.can_reconnect);
  show('reconnect',!!a.can_reconnect&&!a.pending&&(!a.email||!!a.error));
@@ -224,6 +225,79 @@ function requireAccount(){
  if(!account.email||!account.done){open('mailBox');return false}
  return true;
 }
+// CSV contacts are separate from Sent history. A batch is only prepared, never sent by import.
+function renderCsv(){
+ const available=csvRows.filter(row=>!queue.has(row.to));
+ const pages=Math.max(1,Math.ceil(csvRows.length/50));
+ csvPage=Math.max(0,Math.min(csvPage,pages-1));
+ $('csvRemaining').textContent=csvRows.length+' unsent imported contacts · '+available.length+' not in this batch · '+queue.size+' selected.';
+ $('csvPage').textContent='Page '+(csvPage+1)+' of '+pages;
+ $('csvPrev').disabled=csvPage===0;$('csvNext').disabled=csvPage>=pages-1;
+ $('csvAdd').disabled=!available.length||queue.size>=50;
+ $('csvRows').replaceChildren(...csvRows.slice(csvPage*50,(csvPage+1)*50).map(row=>{
+  const line=el('div','','csvRow'),info=el('div');
+  info.append(el('strong',row.company),el('p',row.to+(row.location?' · '+row.location:'')+' · '+row.role));
+  if(row.source){const a=el('a','Source ↗');a.href=row.source;a.target='_blank';a.rel='noopener noreferrer';info.append(a)}
+  const added=queue.has(row.to),b=button(added?'Remove':'Add',()=>{
+   if(added)queue.delete(row.to);
+   else if(queue.size<50)queue.set(row.to,row);
+   else {alertMsg('This batch is full (50). Review it first.');return}
+   reset();render();renderCsv();
+  });
+  b.disabled=!added&&queue.size>=50;line.append(info,b);return line;
+ }));
+}
+async function refreshCsv(){
+ const result=await mail('csv/leads');csvRows=result.rows;renderCsv();
+}
+$('importCsv').onclick=action(async()=>{
+ if(!account.email){open('mailBox');return}
+ // Bring the deduplication index current, without repeating a full scan for every batch.
+ if(!account.done||account.running||!account.last_scan||Date.now()/1000-account.last_scan>120){
+  open('mailBox');alertMsg('Updating Gmail Sent before importing contacts…');
+  await scan(false);
+  if(paused||account.running||!account.done)throw Error('Finish the Sent scan before importing new contacts.');
+  $('mailBox').close();
+ }
+ $('csvSummary').textContent='';csvPage=0;await refreshCsv();open('csvBox');
+});
+$('csvUpload').onclick=action(async()=>{
+ const file=$('csvFile').files[0];
+ if(!file||!file.size||file.size>2000000||!file.name.toLowerCase().endsWith('.csv'))throw Error('Choose a UTF-8 CSV file up to 2 MB.');
+ const res=await mail('csv/import',{text:await file.text()});
+ csvRows=res.rows;csvPage=0;$('csvFile').value='';
+ $('csvSummary').textContent='Imported '+res.added+' new contacts. Skipped '+res.already_sent+' previously contacted, '+res.already_imported+' already imported, '+res.duplicates+' duplicates, '+res.invalid+' invalid or excluded.';
+ renderCsv();
+});
+$('csvPrev').onclick=()=>{csvPage--;renderCsv()};
+$('csvNext').onclick=()=>{csvPage++;renderCsv()};
+$('csvAdd').onclick=()=>{
+ const count=Number($('csvCount').value);
+ if(!Number.isInteger(count)||count<1||count>50){alertMsg('Choose a whole number from 1 to 50 per batch.');return}
+ const available=csvRows.filter(row=>!queue.has(row.to));
+ const capacity=50-queue.size;
+ if(count>capacity){alertMsg('This batch has room for '+capacity+' more addresses.');return}
+ const picked=available.slice(0,count);
+ for(const row of picked)queue.set(row.to,row);
+ $('csvSummary').textContent='Added '+picked.length+' contacts to the current review batch. Nothing has been sent.';
+ reset();render();renderCsv();
+};
+$('csvReview').onclick=()=>{$('csvBox').close();reset();tab('send')};
+async function exportSentCsv(){
+ if(!account.email){open('mailBox');return}
+ if(!$('mailBox').open)open('mailBox');
+ alertMsg('Updating Gmail Sent before exporting. Large mailboxes may take a few minutes…');
+ await scan(false);
+ if(paused||account.running||!account.done)throw Error('Export paused. Finish the Sent scan before downloading.');
+ const res=await fetch('/api/pilot/csv/export',{method:'POST',headers:{'X-HQ':'1','Content-Type':'application/json'},cache:'no-store',body:JSON.stringify({account:account.account})});
+ if(!res.ok){const detail=await res.json();throw Error(detail.detail||'CSV export failed.')}
+ const url=URL.createObjectURL(await res.blob()),a=el('a');
+ a.href=url;a.download='CareerPilot_Sent_Contacts_'+new Date().toISOString().slice(0,10)+'.csv';
+ document.body.append(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(url),1500);
+ alertMsg('Sent CSV downloaded. Unknown employer names use their domain if available. Rescan all to look for older recipient labels.');
+}
+$('exportCsv').onclick=action(exportSentCsv);
+$('mailExportCsv').onclick=action(exportSentCsv);
 $('cv').onchange=action(async()=>{
  cv=null;const f=$('cv').files[0];if(!f)return;
  if(f.size>5000000||!f.size||!(/\.(pdf|docx|txt)$/i.test(f.name)))throw Error('Choose a PDF, DOCX or TXT CV up to 5 MB.');
